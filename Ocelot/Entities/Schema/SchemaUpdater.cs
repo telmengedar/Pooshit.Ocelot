@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -92,21 +92,17 @@ namespace Pooshit.Ocelot.Entities.Schema {
 
             List<EntityColumnDescriptor> missing = [];
             List<EntityColumnDescriptor> altered = [];
-            List<string> obsolete = [];
+            List<string> unknown = currentschema.Columns.Where(column => descriptor.Columns.All(c => c.Name != column.Name)).Select(column => column.Name).ToList();
 
             missing.AddRange(descriptor.Columns.Where(c => currentschema.Columns.All(sc => sc.Name != c.Name)));
             missing.ForEach(c => Logger.Info(this, $"Detected missing column '{c.Name}'"));
             foreach(ColumnDescriptor column in currentschema.Columns) {
                 EntityColumnDescriptor entitycolumn = descriptor.Columns.FirstOrDefault(c => c.Name == column.Name);
-                if(entitycolumn == null) {
-                    Logger.Info(this, $"Detected obsolete column '{column.Name}'");
-                    obsolete.Add(column.Name);
-                }
-                else {
+                if(entitycolumn != null) {
                     if(!client.DBInfo.IsTypeEqual(column.Type, GetTargetType(client.DBInfo, entitycolumn))
                         || column.PrimaryKey != entitycolumn.PrimaryKey
                         || column.AutoIncrement != entitycolumn.AutoIncrement
-                        || column.IsUnique != entitycolumn.IsUnique
+                        || (column.IsUnique != entitycolumn.IsUnique && (unknown.Count == 0 || entitycolumn.IsUnique))
                         || column.NotNull != entitycolumn.NotNull
                     /* default value is not evaluated for now
                    || column.DefaultValue != entitycolumn.DefaultValue*/
@@ -117,20 +113,40 @@ namespace Pooshit.Ocelot.Entities.Schema {
                 }
             }
 
+            if (unknown.Count > 0) {
+                ColumnDescriptor[] additions = missing.Select(column => client.DBInfo is SQLiteInfo ? new ColumnDescriptor(column.Name, GetTargetType(client.DBInfo, column)) {
+                    Length = column.Length,
+                    PrimaryKey = column.PrimaryKey,
+                    AutoIncrement = column.AutoIncrement,
+                    IsUnique = column.IsUnique,
+                    NotNull = column.NotNull,
+                    DefaultValue = column.DefaultValue
+                } : column).ToArray();
+                PreparedOperation[] operations = PreservedColumnsUpdate.Prepare(client, descriptor.TableName, unknown.ToArray(),
+                    additions, altered.Count > 0, currentschema.Indices, descriptor.Indices, currentschema.Uniques, descriptor.Uniques);
+                if (operations.Length > 0) {
+                    using Transaction transaction = client.Transaction();
+                    foreach (PreparedOperation operation in operations)
+                        operation.Execute(transaction);
+                    transaction?.Commit();
+                }
+                return;
+            }
+
             // check if anything changed at all
-            if(obsolete.Count == 0 && missing.Count == 0 && altered.Count == 0 && currentschema.Uniques.Equals(descriptor.Uniques) && currentschema.Indices.Equals(descriptor.Indices))
+            if(unknown.Count == 0 && missing.Count == 0 && altered.Count == 0 && currentschema.Uniques.Equals(descriptor.Uniques) && currentschema.Indices.Equals(descriptor.Indices))
                 return;
 
-            bool recreatetable = client.DBInfo.MustRecreateTable(obsolete.ToArray(), altered.ToArray(), missing.ToArray(), currentschema, descriptor);
+            bool recreatetable = client.DBInfo.MustRecreateTable(unknown.ToArray(), altered.ToArray(), missing.ToArray(), currentschema, descriptor);
 
             if(recreatetable) {
                 RecreateTable(client, currentschema, descriptor);
             }
             else {
                 using Transaction transaction = client.Transaction();
-                if(obsolete.Count > 0 || missing.Count > 0 || altered.Count > 0) {
+                if(unknown.Count > 0 || missing.Count > 0 || altered.Count > 0) {
                     AlterTableOperation alteroperation = new(client, descriptor.TableName);
-                    alteroperation.Drop(obsolete.ToArray());
+                    alteroperation.Drop(unknown.ToArray());
                     alteroperation.Add(missing.ToArray());
                     alteroperation.Modify(altered.ToArray());
                     alteroperation.Prepare().Execute(transaction);

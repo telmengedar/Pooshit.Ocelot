@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using Microsoft.Data.Sqlite;
 using Moq;
 using NUnit.Framework;
@@ -41,21 +41,24 @@ namespace Pooshit.Ocelot.Tests {
             Assert.That(descriptor.Indices.Any(i => i.Name == "field4" && i.Columns.Any(c => c == "field4")));
         }
 
+        /// <summary>Preserves omitted live columns, indexes and stored values.</summary>
         [Test, Parallelizable]
-        public void RemoveColumns() {
+        public void Update_OmittedColumns_PreservesColumnsAndData() {
             IDBClient dbclient = TestData.CreateDatabaseAccess();
             creator.Create(typeof(OriginalEntity), dbclient);
+            dbclient.NonQuery("INSERT INTO schemaentity (field1, field2, field3) VALUES (7, 'sentinel', 1)");
             updater.Update<EntityWithLessFields>(dbclient);
 
             TableDescriptor descriptor = dbclient.DBInfo.GetSchema(dbclient, modelcache.Get<EntityWithLessFields>().TableName) as TableDescriptor;
             Assert.NotNull(descriptor);
             Assert.That(descriptor.Columns.Any(c => c.Name == "field1"));
             Assert.That(descriptor.Columns.Any(c => c.Name == "field2"));
-            Assert.That(descriptor.Columns.All(c => c.Name != "field3"));
+            Assert.That(descriptor.Columns.Any(c => c.Name == "field3"));
             Assert.That(descriptor.Columns.All(c => c.Name != "field4"));
 
-            Assert.That(!descriptor.Indices.Any(i => i.Name == "field3" && i.Columns.Any(c => c == "field3")));
+            Assert.That(descriptor.Indices.Any(i => i.Name == "field3" && i.Columns.Any(c => c == "field3")));
             Assert.That(!descriptor.Indices.Any(i => i.Name == "field4" && i.Columns.Any(c => c == "field4")));
+            Assert.That(dbclient.Query("SELECT field3 FROM schemaentity WHERE field1=7").Rows.Single()["field3"], Is.EqualTo(1L));
         }
 
         [Test, Parallelizable]

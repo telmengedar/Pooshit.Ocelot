@@ -121,22 +121,18 @@ public class SchemaService : ISchemaService {
             
         List<ColumnDescriptor> missing = new();
         List<ColumnDescriptor> altered = new();
-        List<string> obsolete = new();
+        List<string> unknown = existingSchema.Columns.Where(column => targetSchema.Columns.All(c => c.Name != column.Name)).Select(column => column.Name).ToList();
 
         missing.AddRange(targetSchema.Columns.Where(c => existingSchema.Columns.All(sc => sc.Name != c.Name)));
         missing.ForEach(c => Logger.Info(this, $"Detected missing column '{c.Name}'"));
             
         foreach(ColumnDescriptor column in existingSchema.Columns) {
             ColumnDescriptor entitycolumn = targetSchema.Columns.FirstOrDefault(c => c.Name == column.Name);
-            if(entitycolumn == null) {
-                Logger.Info(this, $"Detected obsolete column '{column.Name}'");
-                obsolete.Add(column.Name);
-            }
-            else {
+            if(entitycolumn != null) {
                 if(!Database.DBInfo.IsTypeEqual(column.Type, entitycolumn.Type)
                    || column.PrimaryKey != entitycolumn.PrimaryKey
                    || column.AutoIncrement != entitycolumn.AutoIncrement
-                   || column.IsUnique != entitycolumn.IsUnique
+                   || (column.IsUnique != entitycolumn.IsUnique && (unknown.Count == 0 || entitycolumn.IsUnique))
                    || column.NotNull != entitycolumn.NotNull
                    /* default value is not evaluated for now
                   || column.DefaultValue != entitycolumn.DefaultValue*/
@@ -147,21 +143,29 @@ public class SchemaService : ISchemaService {
             }
         }
 
+        if (unknown.Count > 0) {
+            PreparedOperation[] operations = PreservedColumnsUpdate.Prepare(Database, name, unknown.ToArray(), missing,
+                altered.Count > 0, existingSchema.Index, targetSchema.Index, existingSchema.Unique, targetSchema.Unique);
+            foreach (PreparedOperation operation in operations)
+                await operation.ExecuteAsync(transaction);
+            return;
+        }
+
         // check if anything changed at all
-        if (obsolete.Count == 0 && missing.Count == 0 && altered.Count == 0 && existingSchema.Unique.Equals(targetSchema.Unique) && existingSchema.Index.Equals(targetSchema.Index)) {
+        if (unknown.Count == 0 && missing.Count == 0 && altered.Count == 0 && existingSchema.Unique.Equals(targetSchema.Unique) && existingSchema.Index.Equals(targetSchema.Index)) {
             Logger.Info(this,$"Table '{name}' already up to date");
             return;
         }
 
-        bool recreatetable = Database.DBInfo.MustRecreateTable(obsolete.ToArray(), altered.ToArray(), missing.ToArray(), existingSchema, targetSchema);
+        bool recreatetable = Database.DBInfo.MustRecreateTable(unknown.ToArray(), altered.ToArray(), missing.ToArray(), existingSchema, targetSchema);
 
         if(recreatetable) {
             await RecreateTable(existingSchema, targetSchema,transaction);
         }
         else {
-            if(obsolete.Count > 0 || missing.Count > 0 || altered.Count > 0) {
+            if(unknown.Count > 0 || missing.Count > 0 || altered.Count > 0) {
                 AlterTableOperation alteroperation = new(Database, name);
-                alteroperation.Drop(obsolete.ToArray());
+                alteroperation.Drop(unknown.ToArray());
                 alteroperation.Add(missing.ToArray());
                 alteroperation.Modify(altered.ToArray());
                 await alteroperation.Prepare().ExecuteAsync(transaction);

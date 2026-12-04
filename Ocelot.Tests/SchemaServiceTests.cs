@@ -183,61 +183,40 @@ public class SchemaServiceTests {
 
     [Test, Parallelizable]
     public async Task UpdateSchema() {
-        IDBClient client=TestData.CreateDatabaseAccess();
+        IDBClient client = TestData.CreateDatabaseAccess();
         SchemaService service = new(client);
+        ColumnDescriptor moon = new("moon", "INTEGER");
+        ColumnDescriptor sun = new("sun", "TEXT") { NotNull = true, DefaultValue = "foom" };
+        await service.CreateSchema(new TableSchema { Name = "testtable", Columns = [moon, sun] });
+        client.NonQuery("INSERT INTO testtable (moon, sun) VALUES (42, 'stored-sun')");
 
-        await service.CreateSchema(new TableSchema {
-                                                       Name = "testtable",
-                                                       Columns = new[] {
-                                                                           new ColumnDescriptor("moon") {
-                                                                                                            Type = "INTEGER"
-                                                                                                        },
-                                                                           new ColumnDescriptor("sun") {
-                                                                                                           Type = "TEXT",
-                                                                                                           NotNull = true,
-                                                                                                           DefaultValue = "foom"
-                                                                                                       }
-                                                                       }
-                                                   });
-
+        ColumnDescriptor saturn = new("saturn", "FLOAT") { NotNull = true, DefaultValue = 0.5f };
+        IndexDescriptor index = new("power", ["saturn"], null);
         await service.UpdateSchema("testtable", new TableSchema {
-                                                                    Name = "testtable",
-                                                                    Columns = new[] {
-                                                                                        new ColumnDescriptor("sun") {
-                                                                                                                        Type = "TEXT",
-                                                                                                                        NotNull = true,
-                                                                                                                        DefaultValue = "foom"
-                                                                                                                    },
-                                                                                        new ColumnDescriptor("saturn") {
-                                                                                                                           Type = "FLOAT",
-                                                                                                                           NotNull = true,
-                                                                                                                           DefaultValue = 0.5f
-                                                                                                                       }
-                                                                                    },
-                                                                    Index = new[] {
-                                                                                      new IndexDescriptor("power", new[] { "saturn" }, null)
-                                                                                  }
-                                                                });
-            
+            Name = "testtable", Columns = [moon, sun, saturn], Index = [index]
+        });
+        await service.UpdateSchema("testtable", new TableSchema {
+            Name = "testtable", Columns = [sun, saturn], Index = [index]
+        });
+
         TableSchema created = await service.GetSchema("testtable") as TableSchema;
         Assert.NotNull(created);
         Assert.AreEqual("testtable", created.Name);
         Assert.AreEqual(1, created.Index.Length);
         Assert.AreEqual(0, created.Unique.Length);
-        Assert.AreEqual(2, created.Columns.Length);
-
-        ColumnDescriptor saturn = created.Columns.FirstOrDefault(c => c.Name == "saturn");
-        ColumnDescriptor sun = created.Columns.FirstOrDefault(c => c.Name == "sun");
-        Assert.NotNull(saturn);
-        Assert.NotNull(sun);
-        Assert.AreEqual("FLOAT", saturn.Type);
-        Assert.AreEqual("TEXT", sun.Type);
-        Assert.True(sun.NotNull);
-        Assert.AreEqual("0.5", saturn.DefaultValue);
-        Assert.AreEqual("foom", sun.DefaultValue);
+        Assert.That(created.Columns.Length, Is.EqualTo(3));
+        Assert.That(created.Columns.Any(c => c.Name == "moon" && c.Type == "INTEGER"), Is.True);
+        ColumnDescriptor createdSaturn = created.Columns.Single(c => c.Name == "saturn");
+        ColumnDescriptor createdSun = created.Columns.Single(c => c.Name == "sun");
+        Assert.That(createdSaturn.Type, Is.EqualTo("FLOAT"));
+        Assert.That(createdSun.Type, Is.EqualTo("TEXT"));
+        Assert.True(createdSun.NotNull);
+        Assert.That(createdSaturn.DefaultValue, Is.EqualTo("0.5"));
+        Assert.That(createdSun.DefaultValue, Is.EqualTo("foom"));
         Assert.AreEqual("power", created.Index[0].Name);
         Assert.AreEqual(1, created.Index[0].Columns.Length);
-        Assert.AreEqual("saturn", created.Index[0].Columns.First());
+        Assert.That(created.Index[0].Columns.Single(), Is.EqualTo("saturn"));
+        Assert.That(client.Query("SELECT moon, sun, saturn FROM testtable").Rows.Single()["moon"], Is.EqualTo(42L));
     }
 
     [Test, Parallelizable]
@@ -470,14 +449,11 @@ public class SchemaServiceTests {
     }
 
     /// <summary>
-    /// Regression: when a multi-column index keeps its name but one of its referenced columns is removed,
-    /// Postgres auto-drops the index as part of the column drop. UpdateIndices used to follow up with an
-    /// unconditional DROP INDEX idx_table_name on the altered index, which then failed because the index
-    /// no longer existed. The recreate-via-CreateIndices path emits DROP INDEX IF EXISTS first, so the
-    /// explicit drop is both redundant and harmful — this test pins that.
+    /// An omitted live column is preserved; changing an index that spans it requires a deliberate migration.
+    /// The automatic update must refuse before any mutation.
     /// </summary>
     [Test, Parallelizable]
-    public async Task AlteredMultiColumnIndex_WithDroppedReferencedColumn_DoesNotIssueBareDropIndex() {
+    public void AlteredMultiColumnIndex_WithUnknownReferencedColumn_RefusesBeforeDdl() {
         PostgreInfo dbInfo = new();
         Mock<IDBClient> client = new();
         client.Setup(s => s.DBInfo).Returns(dbInfo);
@@ -491,7 +467,6 @@ public class SchemaServiceTests {
                       return Task.FromResult(new Reader(new FakeReader(Array.Empty<string>(), Array.Empty<object[]>()), null, dbInfo));
 
                   if (command.StartsWith("SELECT * FROM information_schema.columns")) {
-                      // pre-change: id (PK), brokerid, baacategory (to be dropped)
                       object[][] rows = [
                           ["db", "public", "aggregatedperf", "id",          "int8", "NO",  "nextval('aggregatedperf_id_seq'::regclass)", "int8", false],
                           ["db", "public", "aggregatedperf", "brokerid",    "int8", "NO",  DBNull.Value,                                  "int8", false],
@@ -514,32 +489,15 @@ public class SchemaServiceTests {
 
         SchemaService service = new(client.Object);
 
-        // target schema: baacategory dropped; psc now references only brokerid
-        await service.UpdateSchema("aggregatedperf", new TableSchema {
+        Assert.ThrowsAsync<Pooshit.Ocelot.Errors.SchemaException>(() => service.UpdateSchema("aggregatedperf", new TableSchema {
             Name = "aggregatedperf",
             Columns = [
                 new("id", "int8") { PrimaryKey = true, AutoIncrement = true, NotNull = true },
                 new("brokerid", "int8") { NotNull = true }
             ],
             Index = [new IndexDescriptor("psc", ["brokerid"], null)]
-        });
+        }));
 
-        // The bug: a bare "DROP INDEX idx_aggregatedperf_psc" (no IF EXISTS) would fire after the
-        // ALTER TABLE drop, by which point Postgres has already auto-removed the index. CreateIndices
-        // is responsible for the IF EXISTS variant, so any DROP-INDEX SQL must include IF EXISTS.
-        // NonQueryAsync has both an IEnumerable<object> and a params object[] overload; the
-        // SchemaService code path here uses the params overload, so we walk invocations directly.
-        System.Text.RegularExpressions.Regex bareDrop = new(@"DROP\s+INDEX\s+(?!IF\s+EXISTS)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
-        foreach (Moq.IInvocation invocation in client.Invocations) {
-            if (invocation.Method.Name != nameof(IDBClient.NonQueryAsync))
-                continue;
-            string sql = invocation.Arguments.OfType<string>().FirstOrDefault();
-            if (sql == null)
-                continue;
-            Assert.That(bareDrop.IsMatch(sql), Is.False,
-                $"SchemaService emitted a DROP INDEX without IF EXISTS: {sql}");
-        }
+        Assert.That(client.Invocations.Count(invocation => invocation.Method.Name == nameof(IDBClient.NonQueryAsync)), Is.Zero);
     }
 }
