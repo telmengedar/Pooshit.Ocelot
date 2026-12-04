@@ -9,6 +9,7 @@ using Microsoft.Data.Sqlite;
 using Npgsql;
 using NUnit.Framework;
 using Pooshit.Ocelot.Clients;
+using Pooshit.Ocelot.Clients.Tables;
 using Pooshit.Ocelot.Entities;
 using Pooshit.Ocelot.Entities.Attributes;
 using Pooshit.Ocelot.Entities.Descriptors;
@@ -17,15 +18,21 @@ using Pooshit.Ocelot.Entities.Schema;
 using Pooshit.Ocelot.Errors;
 using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Schemas;
+using Pooshit.Ocelot.Tests.Mocks;
+using Pooshit.Ocelot.Tests.Models.SchemaPreservation;
 
 namespace Pooshit.Ocelot.Tests;
 
+/// <summary>Checks automatic schema preservation across engines and public update stacks.</summary>
 [TestFixture(false, false), TestFixture(false, true), TestFixture(true, false), TestFixture(true, true)]
 [Parallelizable(ParallelScope.All)]
 public class AutomaticSchemaPreservationTests {
     readonly bool postgres;
     readonly bool service;
 
+    /// <summary>Creates an engine and update-stack test fixture.</summary>
+    /// <param name="postgres">Whether to use live PostgreSQL instead of SQLite.</param>
+    /// <param name="service">Whether to use SchemaService instead of EntityManager.</param>
     public AutomaticSchemaPreservationTests(bool postgres, bool service) {
         this.postgres = postgres;
         this.service = service;
@@ -48,7 +55,6 @@ public class AutomaticSchemaPreservationTests {
 
     static string TableName() => "preserve_" + Guid.NewGuid().ToString("N");
 
-    // Fresh model types carry each test's unique table name through the public generic APIs.
     static Type Model(Type shape, string table) {
         AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("Preservation" + Guid.NewGuid().ToString("N")), AssemblyBuilderAccess.RunAndCollect);
         TypeBuilder builder = assembly.DefineDynamicModule("Models").DefineType("Model", TypeAttributes.Public, shape);
@@ -83,10 +89,10 @@ public class AutomaticSchemaPreservationTests {
 
     string[] UnknownColumnMetadata(IDBClient client, string table) {
         if (postgres) {
-            var column = client.Query("SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name=@1 AND column_name='future'", table).Rows.Single();
+            DataRow column = client.Query("SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name=@1 AND column_name='future'", table).Rows.Single();
             return [column["data_type"].ToString(), column["is_nullable"].ToString(), column["column_default"].ToString()];
         }
-        var sqliteColumn = client.Query($"PRAGMA table_info({table})").Rows.Single(c => c["name"].ToString() == "future");
+        DataRow sqliteColumn = client.Query($"PRAGMA table_info({table})").Rows.Single(c => c["name"].ToString() == "future");
         return [sqliteColumn["type"].ToString(), sqliteColumn["notnull"].ToString(), sqliteColumn["dflt_value"].ToString()];
     }
 
@@ -95,6 +101,8 @@ public class AutomaticSchemaPreservationTests {
         client.NonQuery($"DROP TABLE IF EXISTS {table}_original");
     }
 
+    /// <summary>Preserves newer stored values through older-model updates.</summary>
+    /// <returns>Completion of the schema check.</returns>
     [Test]
     public async Task AutomaticSchemaUpdate_OlderPatchedModel_PreservesNewerColumnAndRows() {
         IDBClient client = CreateClient();
@@ -113,7 +121,7 @@ public class AutomaticSchemaPreservationTests {
             Assert.That(Commands(client), Is.Empty);
             Assert.That(Catalog(client, table), Is.EqualTo(before));
             await Update(client, newModel, true);
-            var rows = client.Query($"SELECT id, future FROM {table} ORDER BY id").Rows;
+            DataRow[] rows = client.Query($"SELECT id, future FROM {table} ORDER BY id").Rows;
             Assert.That(rows.Length, Is.EqualTo(2));
             Assert.That(rows[0]["future"], Is.EqualTo("future: sentinel 7'!\nsecond line"));
             Assert.That(rows[1]["future"], Is.EqualTo(DBNull.Value).Or.Null);
@@ -128,6 +136,8 @@ public class AutomaticSchemaPreservationTests {
         client.NonQuery($"INSERT INTO {table} (id, future) VALUES (1, 'sentinel')");
     }
 
+    /// <summary>Adds ordinary columns while retaining existing unknown schema.</summary>
+    /// <returns>Completion of the schema check.</returns>
     [Test]
     public async Task AutomaticSchemaUpdate_UnknownColumnsAndOrdinaryAdd_PreservesExistingSchema() {
         IDBClient client = CreateClient();
@@ -153,7 +163,7 @@ public class AutomaticSchemaPreservationTests {
             Assert.That(after.Unique.Select(u => string.Join(",", u.Columns)), Is.EquivalentTo(schemaBefore.Unique.Select(u => string.Join(",", u.Columns))));
             if (postgres)
                 Assert.That(Catalog(client, table), Is.EqualTo(before));
-            var row = client.Query($"SELECT future, optional, required FROM {table}").Rows.Single();
+            DataRow row = client.Query($"SELECT future, optional, required FROM {table}").Rows.Single();
             Assert.That(row["future"], Is.EqualTo("sentinel"));
             Assert.That(row["optional"], Is.EqualTo(DBNull.Value).Or.Null);
             Assert.That(row["required"], Is.EqualTo("added-default"));
@@ -165,6 +175,8 @@ public class AutomaticSchemaPreservationTests {
         finally { Drop(client, table); }
     }
 
+    /// <summary>Retains data and metadata when an older model omits live columns.</summary>
+    /// <returns>Completion of the schema check.</returns>
     [Test]
     public async Task AutomaticSchemaUpdate_UnknownColumnsOnly_LeavesMetadataUntouched() {
         IDBClient client = CreateClient();
@@ -183,6 +195,8 @@ public class AutomaticSchemaPreservationTests {
         finally { Drop(client, table); }
     }
 
+    /// <summary>Accepts semantically unchanged requested metadata.</summary>
+    /// <returns>Completion of the schema check.</returns>
     [Test]
     public async Task AutomaticSchemaUpdate_UnknownColumns_ExistingRequestedMetadataIsNotAChange() {
         IDBClient client = CreateClient();
@@ -199,6 +213,9 @@ public class AutomaticSchemaPreservationTests {
         finally { Drop(client, table); }
     }
 
+    /// <summary>Retains omitted known-column uniqueness during ordinary updates.</summary>
+    /// <param name="addColumns">Whether to add ordinary columns during the update.</param>
+    /// <returns>Completion of the schema check.</returns>
     [TestCase(false), TestCase(true)]
     public async Task AutomaticSchemaUpdate_UnknownColumns_PreservesOmittedKnownColumnUnique(bool addColumns) {
         IDBClient client = CreateClient();
@@ -220,6 +237,7 @@ public class AutomaticSchemaPreservationTests {
         finally { Drop(client, table); }
     }
 
+    /// <summary>Refuses reordered indexes before schema mutation.</summary>
     [Test]
     public void AutomaticSchemaUpdate_UnknownColumns_RefusesReorderedIndex() {
         IDBClient client = CreateClient();
@@ -229,13 +247,15 @@ public class AutomaticSchemaPreservationTests {
             client.NonQuery($"CREATE INDEX idx_{table}_ordered ON {table} (future, id)");
             string[] before = Catalog(client, table);
             Commands(client).Clear();
-            Assert.ThrowsAsync<SchemaException>(async () => await Update(client, Model(typeof(MetadataShape), table)));
+            Assert.ThrowsAsync<SchemaException>(() => Update(client, Model(typeof(MetadataShape), table)));
             Assert.That(Commands(client), Is.Empty);
             Assert.That(Catalog(client, table), Is.EqualTo(before));
         }
         finally { Drop(client, table); }
     }
 
+    /// <summary>Refuses incompatible requests before schema mutation.</summary>
+    /// <param name="shape">Model requesting an incompatible change.</param>
     [TestCase(typeof(KnownUniqueShape)), TestCase(typeof(AlterShape)), TestCase(typeof(NullabilityShape)), TestCase(typeof(UniqueShape)), TestCase(typeof(PrimaryShape)), TestCase(typeof(IndexShape)), TestCase(typeof(CompositeUniqueShape)), TestCase(typeof(RequiredShape))]
     public void AutomaticSchemaUpdate_UnknownColumnsAndIncompatibleChange_RefusesBeforeDdl(Type shape) {
         IDBClient client = CreateClient();
@@ -246,7 +266,7 @@ public class AutomaticSchemaPreservationTests {
             client.NonQuery($"INSERT INTO {table}_original VALUES ('backup-sentinel')");
             string[] before = Catalog(client, table);
             Commands(client).Clear();
-            SchemaException error = Assert.ThrowsAsync<SchemaException>(async () => await Update(client, Model(shape, table)));
+            SchemaException error = Assert.ThrowsAsync<SchemaException>(() => Update(client, Model(shape, table)));
             Assert.That(error.Message, Does.Contain(table).And.Contain("future").And.Contain("migration"));
             Assert.That(Commands(client), Is.Empty, "no partial ADD, backup cleanup or reconstruction is allowed");
             Assert.That(Catalog(client, table), Is.EqualTo(before));
@@ -256,6 +276,8 @@ public class AutomaticSchemaPreservationTests {
         finally { Drop(client, table); }
     }
 
+    /// <summary>Preserves preceding caller writes and transaction ownership.</summary>
+    /// <returns>Completion of the schema check.</returns>
     [Test]
     public async Task SchemaService_DirectUpdateSchema_PreservesCallerTransaction() {
         if (!service)
@@ -273,7 +295,7 @@ public class AutomaticSchemaPreservationTests {
             }, transaction);
             Assert.That(Commands(client).Count, Is.EqualTo(1));
             Assert.That(client.Query(transaction, $"SELECT future, optional FROM {table}").Rows.Single()["future"], Is.EqualTo("caller-write"));
-            Assert.ThrowsAsync<SchemaException>(async () => await new SchemaService(client).UpdateSchema(table, new TableSchema {
+            Assert.ThrowsAsync<SchemaException>(() => new SchemaService(client).UpdateSchema(table, new TableSchema {
                 Name = table,
                 Columns = [new("id", postgres ? "character varying" : "TEXT"), new("partial", postgres ? "character varying" : "TEXT")]
             }, transaction));
@@ -284,6 +306,7 @@ public class AutomaticSchemaPreservationTests {
         finally { Drop(client, table); }
     }
 
+    /// <summary>Executes deliberate column removal on PostgreSQL.</summary>
     [Test]
     public void ExplicitAlterTableDrop_Postgres_RemainsExplicit() {
         if (!postgres)
@@ -299,99 +322,4 @@ public class AutomaticSchemaPreservationTests {
         finally { Drop(client, table); }
     }
 
-    public class OldShape {
-        public long Id { get; set; }
-    }
-
-    public class NewShape : OldShape {
-        public string Future { get; set; }
-    }
-
-    public class AddShape : OldShape {
-        public string Optional { get; set; }
-
-        [NotNull, DefaultValue("added-default")]
-        public string Required { get; set; }
-    }
-
-    public class MetadataShape {
-        [Index("ordered"), Unique("pair")]
-        public long Id { get; set; }
-
-        [Index("ordered"), Unique("pair")]
-        public string Future { get; set; }
-    }
-
-    public class AlterShape {
-        public string Id { get; set; }
-
-        public string Partial { get; set; }
-    }
-
-    public class NullabilityShape {
-        public long? Id { get; set; }
-
-        public string Partial { get; set; }
-    }
-
-    public class KnownUniqueShape {
-        [Unique]
-        public long Id { get; set; }
-
-        public string Partial { get; set; }
-    }
-
-    public class UniqueShape : OldShape {
-        public string Partial { get; set; }
-
-        [Unique]
-        public string Added { get; set; }
-    }
-
-    public class PrimaryShape : OldShape {
-        public string Partial { get; set; }
-
-        [PrimaryKey]
-        public long Added { get; set; }
-    }
-
-    public class IndexShape {
-        [Index("known", "hash")]
-        public long Id { get; set; }
-
-        public string Partial { get; set; }
-    }
-
-    public class CompositeUniqueShape {
-        [Unique("requested")]
-        public long Id { get; set; }
-
-        [Unique("requested")]
-        public string Partial { get; set; }
-    }
-
-    public class RequiredShape : OldShape {
-        public string Partial { get; set; }
-
-        [NotNull]
-        public string Required { get; set; }
-    }
-}
-
-public class CommandRecorder : DispatchProxy {
-    public IDBClient Target { get; set; }
-
-    public List<string> Commands { get; } = [];
-
-    protected override object Invoke(MethodInfo method, object[] arguments) {
-        if (method.Name.StartsWith("NonQuery"))
-            Commands.Add(arguments.OfType<string>().First());
-        try {
-            return method.Invoke(Target, arguments);
-        }
-        catch (TargetInvocationException error) when (error.InnerException != null) {
-            ExceptionDispatchInfo.Capture(error.InnerException).Throw();
-            throw;
-        }
-    }
 }

@@ -9,7 +9,6 @@ using Pooshit.Ocelot.Info;
 
 namespace Pooshit.Ocelot.Schemas;
 
-// Automatic updates cannot reconstruct schema objects belonging to a newer model.
 internal static class PreservedColumnsUpdate {
 
     internal static PreparedOperation[] Prepare(IDBClient client, string table, string[] unknown,
@@ -23,8 +22,6 @@ internal static class PreservedColumnsUpdate {
         if (altered || changedIndex || changedUnique || additions.Any(c => c.PrimaryKey || c.AutoIncrement || c.IsUnique || (c.NotNull && c.DefaultValue == null)))
             throw new SchemaException($"Cannot automatically update table '{table}' while preserving unknown columns [{string.Join(", ", unknown)}]: requested column or metadata change requires a deliberate migration.");
 
-        // Prepare the entire request before the first ADD, including dialect validation.
-        // A separate statement per column also supports SQLite's single-ADD grammar.
         return additions.Select(column => new AlterTableOperation(client, table).Add(column).Prepare()).ToArray();
     }
 

@@ -195,7 +195,6 @@ public class SchemaServiceTests {
         await service.UpdateSchema("testtable", new TableSchema {
             Name = "testtable", Columns = [moon, sun, saturn], Index = [index]
         });
-        // Omitting moon later preserves it and its data; the already-existing requested index is unchanged.
         await service.UpdateSchema("testtable", new TableSchema {
             Name = "testtable", Columns = [sun, saturn], Index = [index]
         });
@@ -468,7 +467,6 @@ public class SchemaServiceTests {
                       return Task.FromResult(new Reader(new FakeReader(Array.Empty<string>(), Array.Empty<object[]>()), null, dbInfo));
 
                   if (command.StartsWith("SELECT * FROM information_schema.columns")) {
-                      // Live schema includes baacategory, absent from the older target.
                       object[][] rows = [
                           ["db", "public", "aggregatedperf", "id",          "int8", "NO",  "nextval('aggregatedperf_id_seq'::regclass)", "int8", false],
                           ["db", "public", "aggregatedperf", "brokerid",    "int8", "NO",  DBNull.Value,                                  "int8", false],
@@ -491,8 +489,7 @@ public class SchemaServiceTests {
 
         SchemaService service = new(client.Object);
 
-        // Older target omits baacategory and requests a changed psc index.
-        Assert.ThrowsAsync<Pooshit.Ocelot.Errors.SchemaException>(async () => await service.UpdateSchema("aggregatedperf", new TableSchema {
+        Assert.ThrowsAsync<Pooshit.Ocelot.Errors.SchemaException>(() => service.UpdateSchema("aggregatedperf", new TableSchema {
             Name = "aggregatedperf",
             Columns = [
                 new("id", "int8") { PrimaryKey = true, AutoIncrement = true, NotNull = true },
