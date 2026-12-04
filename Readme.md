@@ -1,10 +1,16 @@
-﻿# P00Sh:7 Ocelot Database Manager
+# P00Sh:7 Ocelot Database Manager
 
 Simple nonintrusive entitymanager to access a database without the need to include sql strings into your project.
 
 ## Compatibility
 
 This library can interact with **Sqlite**, **PostgreSQL**, **MySQL**/**MariaDB** and **MSSql**
+
+## Automatic schema updates
+
+`EntityManager.UpdateSchema<T>()` and `SchemaService` preserve live columns omitted by the requested model. When those unknown columns exist, updates allow unchanged schemas and ordinary nullable or default-backed column additions in place. Known-column alterations, new primary/unique columns and requested index/unique changes throw `SchemaException` before schema mutation; use a deliberate migration for these changes. Existing indexes and constraints remain in place. Explicit PostgreSQL `AlterTableOperation.Drop` remains available for intentional removal.
+
+This protects stored schema during overlap or rollback only when every binary running automatic updates uses this behavior. It does not guarantee mixed-version inserts or updates satisfy newer constraints. Unpatched older binaries can still remove columns.
 
 ## Binary stream parameters
 
