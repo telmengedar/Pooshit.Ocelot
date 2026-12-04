@@ -204,18 +204,18 @@ public class SchemaServiceTests {
         Assert.AreEqual("testtable", created.Name);
         Assert.AreEqual(1, created.Index.Length);
         Assert.AreEqual(0, created.Unique.Length);
-        Assert.AreEqual(3, created.Columns.Length);
+        Assert.That(created.Columns.Length, Is.EqualTo(3));
         Assert.That(created.Columns.Any(c => c.Name == "moon" && c.Type == "INTEGER"), Is.True);
         ColumnDescriptor createdSaturn = created.Columns.Single(c => c.Name == "saturn");
         ColumnDescriptor createdSun = created.Columns.Single(c => c.Name == "sun");
-        Assert.AreEqual("FLOAT", createdSaturn.Type);
-        Assert.AreEqual("TEXT", createdSun.Type);
+        Assert.That(createdSaturn.Type, Is.EqualTo("FLOAT"));
+        Assert.That(createdSun.Type, Is.EqualTo("TEXT"));
         Assert.True(createdSun.NotNull);
-        Assert.AreEqual("0.5", createdSaturn.DefaultValue);
-        Assert.AreEqual("foom", createdSun.DefaultValue);
+        Assert.That(createdSaturn.DefaultValue, Is.EqualTo("0.5"));
+        Assert.That(createdSun.DefaultValue, Is.EqualTo("foom"));
         Assert.AreEqual("power", created.Index[0].Name);
         Assert.AreEqual(1, created.Index[0].Columns.Length);
-        Assert.AreEqual("saturn", created.Index[0].Columns.Single());
+        Assert.That(created.Index[0].Columns.Single(), Is.EqualTo("saturn"));
         Assert.That(client.Query("SELECT moon, sun, saturn FROM testtable").Rows.Single()["moon"], Is.EqualTo(42L));
     }
 

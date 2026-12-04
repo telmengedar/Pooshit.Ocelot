@@ -41,8 +41,9 @@ namespace Pooshit.Ocelot.Tests {
             Assert.That(descriptor.Indices.Any(i => i.Name == "field4" && i.Columns.Any(c => c == "field4")));
         }
 
+        /// <summary>Preserves omitted live columns, indexes and stored values.</summary>
         [Test, Parallelizable]
-        public void OmittedColumnsArePreserved() {
+        public void Update_OmittedColumns_PreservesColumnsAndData() {
             IDBClient dbclient = TestData.CreateDatabaseAccess();
             creator.Create(typeof(OriginalEntity), dbclient);
             dbclient.NonQuery("INSERT INTO schemaentity (field1, field2, field3) VALUES (7, 'sentinel', 1)");
