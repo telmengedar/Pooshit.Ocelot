@@ -88,6 +88,11 @@ namespace Pooshit.Ocelot.Schemas {
         public const string Integer = "integer";
 
         /// <summary>
+        /// <see cref="Int16"/>
+        /// </summary>
+        public const string SmallInt = "smallint";
+
+        /// <summary>
         /// <see cref="Long"/>
         /// </summary>
         public const string Long = "long";

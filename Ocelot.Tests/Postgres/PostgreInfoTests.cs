@@ -367,6 +367,13 @@ public class PostgreInfoTests {
     }
 
     [Test, Parallelizable]
+    public void IsTypeEqual_SmallintAndInt2_ReturnsTrue() {
+        PostgreInfo info = new();
+
+        Assert.That(info.IsTypeEqual("smallint", "int2"), Is.True);
+    }
+
+    [Test, Parallelizable]
     public void VisitDBLeast() {
         PostgreInfo info = new();
 
