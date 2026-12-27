@@ -25,8 +25,9 @@ public class CriteriaVisitor : ExpressionVisitor {
     ExpressionType remainder = ExpressionType.Default;
 
     readonly IXprTranslator xprtranslator;
-    readonly Stack<ExpressionType> binarystack=new();
+    readonly Stack<(ExpressionType Operation, bool IsBoolean, bool IsRight)> operations = new();
     readonly bool isPredicateExpression;
+    bool isChainedAssignment;
 
     /// <summary>
     /// creates a new <see cref="CriteriaVisitor"/>
@@ -84,7 +85,19 @@ public class CriteriaVisitor : ExpressionVisitor {
     public static void GetAssignmentText(Expression expression, Func<Type, EntityDescriptor> descriptorgetter, IDBInfo dbinfo, IOperationPreparator preparator, params string[] aliases) {
 
         CriteriaVisitor visitor = new(descriptorgetter, preparator, dbinfo, false, GetParameterAliases(expression as LambdaExpression, aliases).ToArray());
+        visitor.isChainedAssignment = !IsRootAssignment(expression);
         visitor.Visit(expression);
+    }
+
+    static bool IsRootAssignment(Expression expression) {
+        Expression body = expression is LambdaExpression lambda ? lambda.Body : expression;
+        if(body is not BinaryExpression { NodeType: ExpressionType.Equal } assignment)
+            return false;
+
+        Expression target = assignment.Left;
+        while(target is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } conversion)
+            target = conversion.Operand;
+        return target is not BinaryExpression;
     }
 
     string GetColumnName(ParameterExpression parameter, PropertyInfo info) {
@@ -140,7 +153,7 @@ public class CriteriaVisitor : ExpressionVisitor {
         }
     }
 
-    int GetPriority(ExpressionType op) {
+    int GetPriority(ExpressionType op, bool isBoolean) {
         switch(op) {
             case ExpressionType.NotEqual:
             case ExpressionType.Equal:
@@ -152,11 +165,11 @@ public class CriteriaVisitor : ExpressionVisitor {
             case ExpressionType.And:
                 return 5;
             case ExpressionType.AndAlso:
-                return 8;
+                return 9;
             case ExpressionType.Or:
                 return 6;
             case ExpressionType.OrElse:
-                return 9;
+                return 10;
             case ExpressionType.ExclusiveOr:
                 return 7;
             case ExpressionType.Add:
@@ -167,18 +180,75 @@ public class CriteriaVisitor : ExpressionVisitor {
             case ExpressionType.Divide:
                 return 0;
             case ExpressionType.Negate:
+                return -1;
             case ExpressionType.Not:
-                return 3;
+                return isBoolean ? 8 : 3;
             default:
                 throw new InvalidOperationException("Operant not supported");
         }
+    }
+
+    bool NeedsParenthesis(int priority) {
+        if(operations.Count == 0)
+            return false;
+
+        (ExpressionType operation, bool isBoolean, bool isRight) = operations.Peek();
+        int comparison = GetPriority(ExpressionType.Equal, false);
+        int logicalNot = GetPriority(ExpressionType.Not, true);
+        if(operation == ExpressionType.Negate || operation == ExpressionType.Not && !isBoolean)
+            return priority >= 0;
+        if(operation == ExpressionType.Not)
+            return priority > comparison;
+
+        int outer = GetPriority(operation, false);
+        if(priority > outer)
+            return true;
+        if(isChainedAssignment)
+            return false;
+        if(operation == ExpressionType.ExclusiveOr)
+            return true;
+        if(priority == comparison)
+            return outer >= comparison && outer < logicalNot;
+        if(!isRight || operation is ExpressionType.AndAlso or ExpressionType.OrElse)
+            return false;
+        if(outer > comparison)
+            return priority >= GetPriority(ExpressionType.Add, false);
+        return priority == outer || operation == ExpressionType.Multiply && priority == GetPriority(ExpressionType.Divide, false);
+    }
+
+    void AppendParenthesized(int priority, Action append) {
+        bool parenthesis = NeedsParenthesis(priority);
+        if(parenthesis)
+            preparator.AppendText("(");
+        append();
+        if(parenthesis)
+            preparator.AppendText(")");
+    }
+
+    void VisitOperand(Expression operand, ExpressionType operation, bool isBoolean = false, bool isRight = false) {
+        operations.Push((operation, isBoolean, isRight));
+        Visit(operand);
+        operations.Pop();
+    }
+
+    void AppendPredicate(Action<Func<Expression, Expression>> append) {
+        if(isChainedAssignment) {
+            append(Visit);
+            return;
+        }
+
+        int priority = GetPriority(ExpressionType.Equal, false);
+        AppendParenthesized(priority, () => append(operand => {
+            VisitOperand(operand, ExpressionType.Equal);
+            return operand;
+        }));
     }
         
     void AddOperant(ExpressionType type, bool isBoolean) {
         switch(type) {
             case ExpressionType.Equal:
             case ExpressionType.NotEqual:
-                if(isPredicateExpression)
+                if(isPredicateExpression || !isChainedAssignment && operations.Count > 0)
                     remainder = type;
                 else preparator.AppendText(GetOperant(type, isBoolean)); 
                 break;
@@ -403,8 +473,17 @@ public class CriteriaVisitor : ExpressionVisitor {
 
         AppendValueRemainder();
         remainder = ExpressionType.Default;
-        AddOperant(node.NodeType, node.Operand.Type == typeof(bool));
-        Visit(node.Operand);
+        bool isBoolean = node.Operand.Type == typeof(bool);
+        if(isChainedAssignment) {
+            AddOperant(node.NodeType, isBoolean);
+            Visit(node.Operand);
+            return node;
+        }
+
+        AppendParenthesized(GetPriority(node.NodeType, isBoolean), () => {
+            AddOperant(node.NodeType, isBoolean);
+            VisitOperand(node.Operand, node.NodeType, isBoolean, true);
+        });
         return node;
     }
 
@@ -420,16 +499,11 @@ public class CriteriaVisitor : ExpressionVisitor {
             return node;
         }
 
-        bool paranthesis = binarystack.Count > 0 && GetPriority(binarystack.First()) < GetPriority(node.NodeType);
-        if(paranthesis)
-            preparator.AppendText("(");
-        binarystack.Push(node.NodeType);
-        Visit(node.Left);
-        AddOperant(node.NodeType, false);
-        Visit(node.Right);
-        binarystack.Pop();
-        if(paranthesis)
-            preparator.AppendText(")");
+        AppendParenthesized(GetPriority(node.NodeType, false), () => {
+            VisitOperand(node.Left, node.NodeType);
+            AddOperant(node.NodeType, false);
+            VisitOperand(node.Right, node.NodeType, false, true);
+        });
         return node;
     }
 
@@ -470,15 +544,28 @@ public class CriteriaVisitor : ExpressionVisitor {
     protected override Expression VisitMethodCall(MethodCallExpression node) {
         AppendValueRemainder();
 
+        bool isOperand = operations.TryPeek(out (ExpressionType Operation, bool IsBoolean, bool IsRight) enclosing);
+        if(isOperand)
+            operations.Push((enclosing.Operation, enclosing.IsBoolean, false));
+
+        Expression result = TranslateMethodCall(node);
+        if(isOperand)
+            operations.Pop();
+        return result;
+    }
+
+    Expression TranslateMethodCall(MethodCallExpression node) {
         if (node.Method.DeclaringType == typeof(Xpr))
             return xprtranslator.TranslateMethodCall(node, preparator);
             
         if(node.Method.DeclaringType == typeof(DBOperators)) {
             switch(node.Method.Name) {
                 case "Like":
-                    Visit(node.Arguments[0]);
-                    preparator.AppendText(dbInfo.LikeTerm);
-                    Visit(node.Arguments[1]);
+                    AppendPredicate(operand => {
+                        operand(node.Arguments[0]);
+                        preparator.AppendText(dbInfo.LikeTerm);
+                        operand(node.Arguments[1]);
+                    });
                     break;
                 case "Replace":
                     dbInfo.Replace(this, preparator, node.Arguments[0], node.Arguments[1], node.Arguments[2]);
@@ -500,7 +587,7 @@ public class CriteriaVisitor : ExpressionVisitor {
                         && spanType.GetGenericTypeDefinition() == typeof(ReadOnlySpan<>))
                         collection = spanConversion.Arguments[0];
 
-                    dbInfo.CreateInFragment(node.Arguments[1], collection, preparator, Visit);
+                    AppendPredicate(operand => dbInfo.CreateInFragment(node.Arguments[1], collection, preparator, operand));
                     break;
                 default:
                     throw new NotImplementedException($"'{node.Method}' is not supported");
@@ -602,15 +689,15 @@ public class CriteriaVisitor : ExpressionVisitor {
                 case nameof(Function.In):
                     if (node.Arguments.Count != 2)
                         throw new ArgumentException("Invalid method call, expected 2 arguments. First being value to check, second being collection");
-                    dbInfo.CreateInFragment(node.Arguments[0], node.Arguments[1], preparator, Visit);
+                    AppendPredicate(operand => dbInfo.CreateInFragment(node.Arguments[0], node.Arguments[1], preparator, operand));
                     break;
                 case nameof(Function.Contains):
                     if (node.Arguments.Count != 2)
                         throw new ArgumentException("Invalid method call, expected 2 arguments. First being range to check, second being value");
-                    dbInfo.CreateRangeContainsFragment(node.Arguments[0], node.Arguments[1], preparator, Visit);
+                    AppendPredicate(operand => dbInfo.CreateRangeContainsFragment(node.Arguments[0], node.Arguments[1], preparator, operand));
                     break;
                 case nameof(Function.Match):
-                    dbInfo.CreateMatchFragment(node.Arguments[0], node.Arguments[1], preparator, Visit);
+                    AppendPredicate(operand => dbInfo.CreateMatchFragment(node.Arguments[0], node.Arguments[1], preparator, operand));
                 break;
                 default:
                     throw new ArgumentException("Unsupported db function call");
