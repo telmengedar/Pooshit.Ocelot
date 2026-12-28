@@ -42,7 +42,12 @@ public class ColumnDescriptor {
     /// size of array types
     /// </summary>
     public int Length { get; set; }
-        
+
+    /// <summary>
+    /// type of the property the column was built from, null for a hand-built column
+    /// </summary>
+    internal System.Type PropertyType { get; set; }
+
     /// <summary>
     /// determines whether the column is primary key
     /// </summary>

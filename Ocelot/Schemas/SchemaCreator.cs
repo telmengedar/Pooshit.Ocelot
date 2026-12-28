@@ -108,7 +108,8 @@ namespace Pooshit.Ocelot.Schemas {
                 PrimaryKey = PrimaryKeyAttribute.IsPrimaryKey(property),
                 AutoIncrement = AutoIncrementAttribute.IsAutoIncrement(property),
                 NotNull = NotNullAttribute.HasNotNull(property) || (property.PropertyType.IsValueType && !(property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(Nullable<>))),
-                Length = SizeAttribute.GetLength(property)
+                Length = SizeAttribute.GetLength(property),
+                PropertyType = property.PropertyType
             };
 
             if(!columndescriptor.PrimaryKey)
