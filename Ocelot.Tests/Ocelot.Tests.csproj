@@ -35,6 +35,8 @@
         <None Remove="Entities\testview.sql" />
         <EmbeddedResource Include="Data\createstatement_postgres_processed.txt" />
         <EmbeddedResource Include="Entities\testview.sql" />
+        <EmbeddedResource Include="Entities\stableview.sql" />
+        <EmbeddedResource Include="Entities\materializedview.sql" />
         <None Remove="Resources\GeneratedPrimaryKey.txt" />
         <EmbeddedResource Include="Resources\GeneratedPrimaryKey.txt" />
         <None Remove="Resources\postgresview.sql" />

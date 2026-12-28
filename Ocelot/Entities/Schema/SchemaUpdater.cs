@@ -55,10 +55,6 @@ namespace Pooshit.Ocelot.Entities.Schema {
                 throw new("Invalid descriptor type");
         }
 
-        string NormalizedSqlHash(string text) {
-            return new string(text.Where(char.IsLetterOrDigit).ToArray());
-        }
-
         /// <summary>
         /// extract view creation sql from CREATE VIEW content
         /// </summary>
@@ -72,9 +68,7 @@ namespace Pooshit.Ocelot.Entities.Schema {
         }
 
         void UpdateView<T>(IDBClient client, ViewDescriptor view) {
-            string existing = NormalizedSqlHash(view.SQL);
-            string required = NormalizedSqlHash(GetViewCreationSql(ViewAttribute.GetViewDefinition(typeof(T))));
-            if(existing == required)
+            if(client.DBInfo.IsViewUnchanged(client, view, ViewAttribute.GetViewDefinition(typeof(T))))
                 return;
 
             client.DBInfo.DropView(client, view);
@@ -102,23 +96,15 @@ namespace Pooshit.Ocelot.Entities.Schema {
                     Logger.Info(this, $"Detected obsolete column '{column.Name}'");
                     obsolete.Add(column.Name);
                 }
-                else {
-                    if(!client.DBInfo.IsTypeEqual(column.Type, GetTargetType(client.DBInfo, entitycolumn))
-                        || column.PrimaryKey != entitycolumn.PrimaryKey
-                        || column.AutoIncrement != entitycolumn.AutoIncrement
-                        || column.IsUnique != entitycolumn.IsUnique
-                        || column.NotNull != entitycolumn.NotNull
-                    /* default value is not evaluated for now
-                   || column.DefaultValue != entitycolumn.DefaultValue*/
-                    ) {
-                        Logger.Info(this, $"Detected altered column '{entitycolumn.Name}'", $"New -> {entitycolumn} {GetTargetType(client.DBInfo, entitycolumn)}\r\nOld -> {column} {column.Type}");
-                        altered.Add(entitycolumn);
-                    }
+                else if(!client.DBInfo.IsColumnUnchanged(column, entitycolumn, GetTargetType(client.DBInfo, entitycolumn))) {
+                    Logger.Info(this, $"Detected altered column '{entitycolumn.Name}'", $"New -> {entitycolumn} {GetTargetType(client.DBInfo, entitycolumn)}\r\nOld -> {column} {column.Type}");
+                    altered.Add(entitycolumn);
                 }
             }
 
-            // check if anything changed at all
-            if(obsolete.Count == 0 && missing.Count == 0 && altered.Count == 0 && currentschema.Uniques.Equals(descriptor.Uniques) && currentschema.Indices.Equals(descriptor.Indices))
+            ConstraintDifference constraints = new(client.DBInfo, descriptor.TableName, currentschema.Indices, descriptor.Indices, currentschema.Uniques, descriptor.Uniques, descriptor.Columns, false);
+
+            if(obsolete.Count == 0 && missing.Count == 0 && altered.Count == 0 && constraints.IsEmpty)
                 return;
 
             bool recreatetable = client.DBInfo.MustRecreateTable(obsolete.ToArray(), altered.ToArray(), missing.ToArray(), currentschema, descriptor);
@@ -136,10 +122,8 @@ namespace Pooshit.Ocelot.Entities.Schema {
                     alteroperation.Prepare().Execute(transaction);
                 }
 
-                if(!currentschema.Indices.Equals(descriptor.Indices))
-                    UpdateIndices(client, currentschema, descriptor, transaction);
-                if(!currentschema.Uniques.Equals(descriptor.Uniques))
-                    UpdateUniques(client, currentschema, descriptor, missing, transaction);
+                UpdateIndices(client, descriptor, constraints, transaction);
+                UpdateUniques(client, descriptor, constraints, missing, transaction);
 
                 transaction?.Commit();
             }
@@ -186,41 +170,20 @@ namespace Pooshit.Ocelot.Entities.Schema {
             transaction?.Commit();
         }
 
-        void UpdateUniques(IDBClient client, TableDescriptor oldschema, EntityDescriptor newschema, IReadOnlyCollection<EntityColumnDescriptor> addedColumns, Transaction transaction) {
-            //List<UniqueDescriptor> obsolete = new List<UniqueDescriptor>(oldschema.Uniques.Except(newschema.Uniques));
-            List<UniqueDescriptor> missing = new(newschema.Uniques.Except(oldschema.Uniques)
-                                                          .Where(u => u.Columns.Length > 1 || !addedColumns.Any(c => c.IsUnique && c.Name == u.Columns[0])));
-
-            //foreach (UniqueDescriptor drop in obsolete)
-            //client.NonQuery(transaction, $"ALTER TABLE {newschema.TableName} DROP UNIQUE ({string.Join(",", drop.Columns.Select(c => client.DBInfo.MaskColumn(c)))});");
-            foreach(UniqueDescriptor add in missing)
+        void UpdateUniques(IDBClient client, EntityDescriptor newschema, ConstraintDifference constraints, IReadOnlyCollection<EntityColumnDescriptor> addedColumns, Transaction transaction) {
+            foreach(UniqueDescriptor add in constraints.MissingUniques.Where(u => u.Columns.Length > 1 || !addedColumns.Any(c => c.IsUnique && c.Name == u.Columns[0])))
                 client.NonQuery(transaction, $"ALTER TABLE {newschema.TableName} ADD UNIQUE ({string.Join(",", add.Columns.Select(c => client.DBInfo.MaskColumn(c)))});");
         }
 
-        void UpdateIndices(IDBClient client, TableDescriptor oldschema, EntityDescriptor newschema, Transaction transaction) {
-            List<IndexDescriptor> missing = new(newschema.Indices.Where(i => oldschema.Indices.All(i2 => i2.Name != i.Name)));
-            List<IndexDescriptor> altered = new();
-            List<string> obsolete = new();
-
-            foreach(IndexDescriptor index in oldschema.Indices) {
-                IndexDescriptor newdefinition = newschema.Indices.FirstOrDefault(i => i.Name == index.Name);
-                if(newdefinition == null)
-                    obsolete.Add(index.Name);
-                else {
-                    if(!newdefinition.Columns.SequenceEqual(index.Columns))
-                        altered.Add(newdefinition);
-                }
+        void UpdateIndices(IDBClient client, EntityDescriptor newschema, ConstraintDifference constraints, Transaction transaction) {
+            if(constraints.AlteredIndices.Count > 0) {
+                Logger.Info(this, $"Detected altered index definition for '{string.Join(", ", constraints.AlteredIndices.Select(i => i.Name))}'");
+                creator.CreateIndices(client, newschema.TableName, constraints.AlteredIndices, transaction);
             }
 
-            if(altered.Count > 0) {
-                Logger.Info(this, $"Detected altered index definition for '{string.Join(", ", altered.Select(i => i.Name))}'");
-                altered.ForEach(c => client.NonQuery(transaction, $"DROP INDEX idx_{newschema.TableName}_{c}"));
-                creator.CreateIndices(client, newschema.TableName, altered, transaction);
-            }
-
-            if(missing.Count > 0) {
-                Logger.Info(this, $"Detected missing index '{string.Join(", ", missing.Select(c => c.Name))}'");
-                creator.CreateIndices(client, newschema.TableName, missing, transaction);
+            if(constraints.MissingIndices.Count > 0) {
+                Logger.Info(this, $"Detected missing index '{string.Join(", ", constraints.MissingIndices.Select(c => c.Name))}'");
+                creator.CreateIndices(client, newschema.TableName, constraints.MissingIndices, transaction);
             }
         }
     }

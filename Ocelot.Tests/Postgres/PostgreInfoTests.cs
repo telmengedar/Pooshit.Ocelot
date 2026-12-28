@@ -52,13 +52,9 @@ public class PostgreInfoTests {
         Mock<IDBClient> client = new();
         client.SetupGet(c => c.DBInfo).Returns(info);
         client.Setup(c => c.Reader(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>()))
-              .Returns(
-                       new Reader(new FakeReader(
-                                                 ["schemaname", "viewname", "viewowner", "definition"],
-                                                 [
-                                                     ["public", "testview", "postgres", "SELECT whatever FROM something"]
-                                                 ]), null, info)
-                      );
+              .Returns<Transaction, string, IEnumerable<object>>((_, text, _) => PostgresCatalogQueries.Answer(text, info)
+                                                                                ?? new Reader(new FakeReader(["schemaname", "viewname", "viewowner", "definition"],
+                                                                                                             [["public", "testview", "postgres", "SELECT whatever FROM something"]]), null, info));
 
         ViewDescriptor descriptor = info.GetSchema(client.Object, "testview") as ViewDescriptor;
 
@@ -75,6 +71,9 @@ public class PostgreInfoTests {
         client.SetupGet(c => c.DBInfo).Returns(info);
 
         client.Setup(c => c.Reader(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>())).Returns<Transaction, string, IEnumerable<object>>((tr, text, pr) => {
+            if (PostgresCatalogQueries.Answer(text, info, "companyaddress_country_state_city_postalcode_line_key") is { } catalog)
+                return catalog;
+
             if (text.Contains(" information_schema.columns ")) {
                 return new(new FakeReader(["table_catalog", "table_schema", "table_name", "column_name", "data_type", "is_nullable", "column_default"],
                 [
@@ -210,6 +209,9 @@ public class PostgreInfoTests {
         Mock<IDBClient> client = new Mock<IDBClient>();
         client.SetupGet(c => c.DBInfo).Returns(info);
         client.Setup(c=>c.Reader(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>())).Returns<Transaction, string, IEnumerable<object>>((tr, text, pr) => {
+                                                                                                                                                                      if (PostgresCatalogQueries.Answer(text, info, "companyaddress_country_state_city_postalcode_line_key") is { } catalog)
+                                                                                                                                                                          return catalog;
+
                                                                                                                                                                       if(text.Contains(" information_schema.columns ")) {
                                                                                                                                                                           return new Reader(new FakeReader(new[] { "table_catalog", "table_schema", "table_name", "column_name", "data_type", "is_nullable", "column_default" },
                                                                                                                                                                                                            new[] {
@@ -251,10 +253,13 @@ public class PostgreInfoTests {
         Mock<IDBClient> client = new();
         client.SetupGet(c => c.DBInfo).Returns(info);
         client.Setup(c => c.ScalarAsync(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<object[]>())).Returns(Task.FromResult((object)1));
-        client.Setup(c => c.ReaderAsync(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>)).Returns<Transaction, string, IEnumerable<object>>((transaction, command, parameters) => {
+        client.Setup(c => c.ReaderAsync(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>())).Returns<Transaction, string, IEnumerable<object>>((transaction, command, parameters) => {
                                                                                                                                                                            return Task.FromResult(new Reader(new FakeReader(Array.Empty<string>(), Array.Empty<object[]>()), null, info));
                                                                                                                                                                        });
         client.Setup(c=>c.Reader(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>())).Returns<Transaction, string, IEnumerable<object>>((tr, text, pr) => {
+                                                                                                                                                                      if (PostgresCatalogQueries.Answer(text, info) is { } catalog)
+                                                                                                                                                                          return catalog;
+
                                                                                                                                                                       if(text.Contains(" information_schema.columns ")) {
                                                                                                                                                                           return new Reader(new FakeReader(new[] { "table_catalog", "table_schema", "table_name", "column_name", "data_type", "is_nullable", "column_default" },
                                                                                                                                                                                                            new[] {
@@ -307,6 +312,9 @@ public class PostgreInfoTests {
         client.SetupGet(c => c.DBInfo).Returns(info);
         client.Setup(c => c.Reader(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>()))
               .Returns<Transaction, string, IEnumerable<object>>((tr, text, pr) => {
+                  if (PostgresCatalogQueries.Answer(text, info, "company_name_key1", "company_url_key1") is { } catalog)
+                      return catalog;
+
                   if (text.Contains(" information_schema.columns ")) {
                       return new Reader(new FakeReader(
                                                        new[] { "table_catalog", "table_schema", "table_name", "column_name", "data_type", "is_nullable", "column_default" },

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Numerics;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Pooshit.Ocelot.Clients;
@@ -216,6 +217,32 @@ public abstract class DBInfo : IDBInfo {
     /// <inheritdoc />
     public virtual bool IsTypeEqual(string lhs, string rhs) {
         return lhs == rhs;
+    }
+
+    /// <inheritdoc />
+    public virtual bool IsColumnUnchanged(ColumnDescriptor existing, ColumnDescriptor target, string targetType) {
+        return IsTypeEqual(existing.Type, targetType)
+               && existing.PrimaryKey == target.PrimaryKey
+               && existing.AutoIncrement == target.AutoIncrement
+               && existing.NotNull == target.NotNull;
+    }
+
+    /// <inheritdoc />
+    public virtual string GetStoredIndexName(string table, string index) => $"idx_{table}_{index}";
+
+    /// <inheritdoc />
+    public virtual void CreateView(IDBClient client, string name, string definition) {
+        client.NonQuery(definition);
+    }
+
+    /// <inheritdoc />
+    public virtual bool IsViewUnchanged(IDBClient client, ViewDescriptor view, string definition) {
+        return NormalizeViewSql(view.SQL) == NormalizeViewSql(definition);
+    }
+
+    static string NormalizeViewSql(string sql) {
+        string body = Regex.Replace(sql, @"\A.*?\bCREATE\s+VIEW\b", "", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        return new string(body.Where(char.IsLetterOrDigit).ToArray());
     }
 
     /// <summary>

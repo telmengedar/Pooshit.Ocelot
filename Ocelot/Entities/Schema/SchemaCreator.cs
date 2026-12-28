@@ -78,7 +78,7 @@ public class SchemaCreator {
 
         string viewdefinition = ViewAttribute.GetViewDefinition(type);
         if(!string.IsNullOrEmpty(viewdefinition)) {
-            client.NonQuery(viewdefinition);
+            client.DBInfo.CreateView(client, descriptor.TableName, viewdefinition);
             return;
         }
 

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Numerics;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -36,7 +37,17 @@ namespace Pooshit.Ocelot.Info;
 public class PostgreInfo : DBInfo {
     const string UserDefinedType = "USER-DEFINED";
 
-    const string FormattedTypesQuery = "SELECT a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_attribute a WHERE a.attrelid = to_regclass(quote_ident(@1)) AND a.attnum > 0 AND NOT a.attisdropped";
+    const string FormattedTypesQuery = "SELECT a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_attribute a WHERE a.attrelid = " + RelationByName + " AND a.attnum > 0 AND NOT a.attisdropped";
+
+    const string RelationByName = "COALESCE(to_regclass(quote_ident(@1)), to_regclass(@1))";
+
+    const string ResolveTableQuery = "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = " + RelationByName;
+
+    const string UniqueConstraintsQuery = "SELECT conname FROM pg_constraint WHERE contype = 'u' AND conrelid = " + RelationByName;
+
+    const string FingerprintPrefix = "ocelot:";
+
+    const int MaxIdentifierLength = 63;
 
     static readonly Regex vectorType = new(@"^vector(\((?<dimensions>[0-9]{1,5})\))?$", RegexOptions.Compiled);
 
@@ -428,12 +439,12 @@ public class PostgreInfo : DBInfo {
 
     /// <inheritdoc />
     public override bool CheckIfTableExists(IDBClient db, string table, Transaction transaction = null) {
-        return Converter.Convert<long>(db.Scalar(transaction, "SELECT count(*) FROM pg_class WHERE relname = @1", table)) > 0;
+        return Converter.Convert<long>(db.Scalar(transaction, "SELECT count(*) FROM pg_class WHERE oid = " + RelationByName, table)) > 0;
     }
 
     /// <inheritdoc />
     public override async Task<bool> CheckIfTableExistsAsync(IDBClient db, string table, Transaction transaction = null) {
-        return Converter.Convert<long>(await db.ScalarAsync(transaction, "SELECT count(*) FROM pg_class WHERE relname = @1", table)) > 0;
+        return Converter.Convert<long>(await db.ScalarAsync(transaction, "SELECT count(*) FROM pg_class WHERE oid = " + RelationByName, table)) > 0;
     }
 
     /// <inheritdoc />
@@ -441,6 +452,42 @@ public class PostgreInfo : DBInfo {
         lhs = GetDBType(lhs);
         rhs = GetDBType(rhs);
         return lhs == rhs;
+    }
+
+    /// <inheritdoc />
+    public override bool IsColumnUnchanged(ColumnDescriptor existing, ColumnDescriptor target, string targetType) {
+        bool typeUnchanged = IsTypeEqual(existing.Type, targetType)
+                             || existing.Type == "bigint" && target is EntityColumnDescriptor entitycolumn && IsWideEnum(Nullable.GetUnderlyingType(entitycolumn.Property.PropertyType) ?? entitycolumn.Property.PropertyType);
+        return typeUnchanged && (existing.AutoIncrement || !target.AutoIncrement);
+    }
+
+    /// <inheritdoc />
+    public override string GetStoredIndexName(string table, string index) {
+        string name = base.GetStoredIndexName(table, index).ToLowerInvariant();
+        return name.Length > MaxIdentifierLength ? name.Substring(0, MaxIdentifierLength) : name;
+    }
+
+    /// <inheritdoc />
+    public override void CreateView(IDBClient client, string name, string definition) {
+        IdentifierGuard.Qualified(name, "table");
+        base.CreateView(client, name, definition);
+        if (client.Scalar("SELECT relkind::text FROM pg_class WHERE oid = " + RelationByName, name) as string == "v")
+            client.NonQuery($"COMMENT ON VIEW {name} IS '{ViewFingerprint(definition)}'");
+    }
+
+    /// <inheritdoc />
+    public override bool IsViewUnchanged(IDBClient client, ViewDescriptor view, string definition) {
+        string comment = client.Scalar("SELECT obj_description(" + RelationByName + ", 'pg_class')", view.Name) as string;
+        if (comment != null && comment.StartsWith(FingerprintPrefix, StringComparison.Ordinal))
+            return comment == ViewFingerprint(definition);
+
+        string body = new SchemaUpdater(null).GetViewCreationSql(definition);
+        return body != null && base.IsViewUnchanged(client, view, body);
+    }
+
+    static string ViewFingerprint(string definition) {
+        using SHA256 hash = SHA256.Create();
+        return FingerprintPrefix + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(definition.Replace("\r", "")))).Replace("-", "");
     }
 
     /// <inheritdoc />
@@ -666,11 +713,12 @@ public class PostgreInfo : DBInfo {
 
     /// <inheritdoc />
     public override async Task<SchemaType> GetSchemaTypeAsync(IDBClient client, string name, Transaction transaction = null) {
-        long count = await new LoadOperation<PgView>(client, EntityDescriptor.Create, DB.Count()).Where(p => p.Name == name).ExecuteScalarAsync<long>(transaction);
+        (string schema, string table) = await ResolveTableAsync(client, name, transaction);
+        long count = await new LoadOperation<PgView>(client, EntityDescriptor.Create, DB.Count()).Where(p => p.Name == table && p.Schema == schema).ExecuteScalarAsync<long>(transaction);
         if (count>0)
             return SchemaType.View;
 
-        count = await new LoadOperation<PgColumn>(client, EntityDescriptor.Create, DB.Count()).Where(c => c.Table == name).ExecuteScalarAsync<long>(transaction);
+        count = await new LoadOperation<PgColumn>(client, EntityDescriptor.Create, DB.Count()).Where(c => c.Table == table && c.Schema == schema).ExecuteScalarAsync<long>(transaction);
         if (count > 0)
             return SchemaType.Table;
             
@@ -741,72 +789,97 @@ public class PostgreInfo : DBInfo {
 
     static bool HasUserDefinedType(Dictionary<string, ColumnDescriptor> columns) => columns.Values.Any(c => c.Type == UserDefinedType);
 
+    static (string Schema, string Name) ReadTableName(IDataReader reader, string name) {
+        using (reader)
+            return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : (null, name);
+    }
+
+    static (string Schema, string Name) ResolveTable(IDBClient client, string name) {
+        return ReadTableName(client.Reader(null, ResolveTableQuery, (IEnumerable<object>)new object[] { name }), name);
+    }
+
+    static async Task<(string Schema, string Name)> ResolveTableAsync(IDBClient client, string name, Transaction transaction) {
+        return ReadTableName(await client.ReaderAsync(transaction, ResolveTableQuery, (IEnumerable<object>)new object[] { name }), name);
+    }
+
+    static HashSet<string> ReadNames(IDataReader reader) {
+        HashSet<string> names = new();
+        using (reader) {
+            while (reader.Read())
+                names.Add(reader.GetString(0));
+        }
+
+        return names;
+    }
+
+    static ColumnDescriptor CreateColumnDescriptor(PgColumn column) {
+        return new(column.Column) {
+            Type = column.DataType == "ARRAY" ? column.ItemType.Substring(1) + "[]" : column.DataType,
+            NotNull = column.IsNullable == "NO",
+            AutoIncrement = column.Default?.StartsWith("nextval") ?? column.IsIdentity == "YES"
+        };
+    }
+
+    static void ApplyIndex(PgIndex index, string indexPrefix, IReadOnlyDictionary<string, ColumnDescriptor> columns, HashSet<string> uniqueConstraints, List<UniqueDescriptor> uniques, List<IndexDescriptor> indices) {
+        Match match = Regex.Match(index.Definition, "^CREATE (?<unique>UNIQUE )?INDEX (?<name>[^ ]+) ON (?<table>[^ ]+)( USING (?<type>[a-zA-Z]+))? \\((?<columns>.+)\\)");
+        if(!match.Success)
+            return;
+
+        string[] columnnames = match.Groups["columns"].Value.Split(',').Select(c => c.Trim().Trim('"')).ToArray();
+        if(Regex.IsMatch(index.Name, "_pkey[0-9]*$")) {
+            foreach(string column in columnnames) {
+                if(columns.TryGetValue(column, out ColumnDescriptor desc))
+                    desc.PrimaryKey = true;
+            }
+        }
+        else if(match.Groups["unique"].Success) {
+            if(!uniqueConstraints.Contains(index.Name))
+                return;
+
+            if(columnnames.Length == 1) {
+                if(columns.TryGetValue(columnnames[0], out ColumnDescriptor desc))
+                    desc.IsUnique = true;
+            }
+            uniques.Add(new(index.Name, columnnames));
+        }
+        else if(index.Name.StartsWith(indexPrefix, StringComparison.Ordinal))
+            indices.Add(new(index.Name.Substring(indexPrefix.Length), columnnames, match.Groups["type"].Value));
+    }
+
     /// <inheritdoc />
     public override SchemaDescriptor GetSchema(IDBClient client, string name) {
-        PgView view = new LoadOperation<PgView>(client, EntityDescriptor.Create, DB.All).Where(p => p.Name == name).ExecuteEntity();
+        (string schema, string table) = ResolveTable(client, name);
+        PgView view = new LoadOperation<PgView>(client, EntityDescriptor.Create, DB.All).Where(p => p.Name == table && p.Schema == schema).ExecuteEntity();
         if (view != null)
             return new ViewDescriptor(name) {
                 SQL = view.Definition
             };
 
         Dictionary<string, ColumnDescriptor> columns = new();
-        foreach(PgColumn column in new LoadOperation<PgColumn>(client, EntityDescriptor.Create, DB.All).Where(c => c.Table == name).ExecuteEntities()) {
-            string type = column.DataType;
-            if (column.DataType == "ARRAY")
-                type = column.ItemType.Substring(1) + "[]";
-            
-            columns[column.Column] = new(column.Column) {
-                Type = type,
-                NotNull = column.IsNullable == "NO",
-                AutoIncrement = column.Default?.StartsWith("nextval") ?? column.IsIdentity == "YES"
-            };
-        }
+        foreach(PgColumn column in new LoadOperation<PgColumn>(client, EntityDescriptor.Create, DB.All).Where(c => c.Table == table && c.Schema == schema).ExecuteEntities())
+            columns[column.Column] = CreateColumnDescriptor(column);
 
         if (HasUserDefinedType(columns))
             ApplyFormattedTypes(columns, client.Reader(null, FormattedTypesQuery, (IEnumerable<object>)new object[] { name }));
 
+        HashSet<string> uniqueConstraints = ReadNames(client.Reader(null, UniqueConstraintsQuery, (IEnumerable<object>)new object[] { name }));
+        string indexPrefix = GetStoredIndexName(table, "");
         List<UniqueDescriptor> uniques = [];
         List<IndexDescriptor> indices = [];
-        foreach(PgIndex index in new LoadOperation<PgIndex>(client, EntityDescriptor.Create, DB.All).Where(i => i.Table == name).ExecuteEntities()) {
-            Match match = Regex.Match(index.Definition, "^CREATE (?<unique>UNIQUE )?INDEX (?<name>[^ ]+) ON (?<table>[^ ]+)( USING (?<type>[a-zA-Z]+))? \\((?<columns>.+)\\)");
-            if(!match.Success)
-                continue;
+        foreach(PgIndex index in new LoadOperation<PgIndex>(client, EntityDescriptor.Create, DB.All).Where(i => i.Table == table && i.Schema == schema).ExecuteEntities())
+            ApplyIndex(index, indexPrefix, columns, uniqueConstraints, uniques, indices);
 
-            string[] columnnames = match.Groups["columns"].Value.Split(',').Select(c => c.Trim()).ToArray();
-            if(Regex.IsMatch(index.Name, "_pkey[0-9]*$")) {
-                foreach(string column in columnnames) {
-                    if(columns.TryGetValue(column, out ColumnDescriptor desc))
-                        desc.PrimaryKey = true;
-                }
-            }
-            else if(match.Groups["unique"].Success) {
-                if(columnnames.Length == 1) {
-                    if(columns.TryGetValue(columnnames[0], out ColumnDescriptor desc))
-                        desc.IsUnique = true;
-                }
-                uniques.Add(new(index.Name, columnnames));
-            }
-            else {
-                match = Regex.Match(index.Name, $"^idx_{name}_(?<indexname>.+)$");
-                if(match.Success)
-                    indices.Add(new(match.Groups["indexname"].Value, columnnames, match.Groups["type"].Value));
-                else
-                    indices.Add(new(index.Name, columnnames, match.Groups["type"].Value));
-            }
-        }
-
-        TableDescriptor descriptor = new(name) {
-                                                   Columns = columns.Values.ToArray(),
-                                                   Uniques = uniques.ToArray(),
-                                                   Indices = indices.ToArray()
-                                               };
-
-        return descriptor;
+        return new TableDescriptor(name) {
+                                             Columns = columns.Values.ToArray(),
+                                             Uniques = uniques.ToArray(),
+                                             Indices = indices.ToArray()
+                                         };
     }
 
     /// <inheritdoc />
     public override async Task<Schema> GetSchemaAsync(IDBClient client, string name, Transaction transaction=null) {
-        PgView view = await new LoadOperation<PgView>(client, EntityDescriptor.Create, DB.All).Where(p => p.Name == name).ExecuteEntityAsync(transaction);
+        (string schema, string table) = await ResolveTableAsync(client, name, transaction);
+        PgView view = await new LoadOperation<PgView>(client, EntityDescriptor.Create, DB.All).Where(p => p.Name == table && p.Schema == schema).ExecuteEntityAsync(transaction);
         if (view != null)
             return new ViewSchema {
                 Name = name,
@@ -814,50 +887,18 @@ public class PostgreInfo : DBInfo {
             };
 
         Dictionary<string, ColumnDescriptor> columns = new();
-        await foreach (PgColumn column in new LoadOperation<PgColumn>(client, EntityDescriptor.Create, DB.All).Where(c => c.Table == name).ExecuteEntitiesAsync(transaction)) {
-            string type = column.DataType;
-            if (column.DataType == "ARRAY")
-                type = column.ItemType.Substring(1) + "[]";
-
-            columns[column.Column] = new(column.Column) {
-                Type = type,
-                NotNull = column.IsNullable == "NO",
-                AutoIncrement = column.Default?.StartsWith("nextval") ?? column.IsIdentity == "YES"
-            };
-        }
+        await foreach (PgColumn column in new LoadOperation<PgColumn>(client, EntityDescriptor.Create, DB.All).Where(c => c.Table == table && c.Schema == schema).ExecuteEntitiesAsync(transaction))
+            columns[column.Column] = CreateColumnDescriptor(column);
 
         if (HasUserDefinedType(columns))
             ApplyFormattedTypes(columns, await client.ReaderAsync(transaction, FormattedTypesQuery, (IEnumerable<object>)new object[] { name }));
 
+        HashSet<string> uniqueConstraints = ReadNames(await client.ReaderAsync(transaction, UniqueConstraintsQuery, (IEnumerable<object>)new object[] { name }));
+        string indexPrefix = GetStoredIndexName(table, "");
         List<UniqueDescriptor> uniques = [];
         List<IndexDescriptor> indices = [];
-        await foreach(PgIndex index in new LoadOperation<PgIndex>(client, EntityDescriptor.Create, DB.All).Where(i => i.Table == name).ExecuteEntitiesAsync(transaction)) {
-            Match match = Regex.Match(index.Definition, "^CREATE (?<unique>UNIQUE )?INDEX (?<name>[^ ]+) ON (?<table>[^ ]+)( USING (?<type>[a-zA-Z]+))? \\((?<columns>.+)\\)");
-            if(!match.Success)
-                continue;
-
-            string[] columnnames = match.Groups["columns"].Value.Split(',').Select(c => c.Trim()).ToArray();
-            if(Regex.IsMatch(index.Name, "_pkey[0-9]*$")) {
-                foreach(string column in columnnames) {
-                    if(columns.TryGetValue(column, out ColumnDescriptor desc))
-                        desc.PrimaryKey = true;
-                }
-            }
-            else if(match.Groups["unique"].Success) {
-                if(columnnames.Length == 1) {
-                    if(columns.TryGetValue(columnnames[0], out ColumnDescriptor desc))
-                        desc.IsUnique = true;
-                }
-                uniques.Add(new(index.Name, columnnames));
-            }
-            else {
-                match = Regex.Match(index.Name, $"^idx_{name}_(?<indexname>.+)$");
-                if(match.Success)
-                    indices.Add(new(match.Groups["indexname"].Value, columnnames, match.Groups["type"].Value));
-                else
-                    indices.Add(new(index.Name, columnnames, match.Groups["type"].Value));
-            }
-        }
+        await foreach(PgIndex index in new LoadOperation<PgIndex>(client, EntityDescriptor.Create, DB.All).Where(i => i.Table == table && i.Schema == schema).ExecuteEntitiesAsync(transaction))
+            ApplyIndex(index, indexPrefix, columns, uniqueConstraints, uniques, indices);
 
         return new TableSchema {
                                    Name = name,

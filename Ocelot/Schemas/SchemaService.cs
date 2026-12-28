@@ -132,23 +132,15 @@ public class SchemaService : ISchemaService {
                 Logger.Info(this, $"Detected obsolete column '{column.Name}'");
                 obsolete.Add(column.Name);
             }
-            else {
-                if(!Database.DBInfo.IsTypeEqual(column.Type, entitycolumn.Type)
-                   || column.PrimaryKey != entitycolumn.PrimaryKey
-                   || column.AutoIncrement != entitycolumn.AutoIncrement
-                   || column.IsUnique != entitycolumn.IsUnique
-                   || column.NotNull != entitycolumn.NotNull
-                   /* default value is not evaluated for now
-                  || column.DefaultValue != entitycolumn.DefaultValue*/
-                  ) {
-                    Logger.Info(this, $"Detected altered column '{entitycolumn.Name}'", $"New -> {entitycolumn} {entitycolumn.Type}\r\nOld -> {column} {column.Type}");
-                    altered.Add(entitycolumn);
-                }
+            else if (!Database.DBInfo.IsColumnUnchanged(column, entitycolumn, entitycolumn.Type)) {
+                Logger.Info(this, $"Detected altered column '{entitycolumn.Name}'", $"New -> {entitycolumn} {entitycolumn.Type}\r\nOld -> {column} {column.Type}");
+                altered.Add(entitycolumn);
             }
         }
 
-        // check if anything changed at all
-        if (obsolete.Count == 0 && missing.Count == 0 && altered.Count == 0 && existingSchema.Unique.Equals(targetSchema.Unique) && existingSchema.Index.Equals(targetSchema.Index)) {
+        ConstraintDifference constraints = new(Database.DBInfo, targetSchema.Name, existingSchema.Index, targetSchema.Index, existingSchema.Unique, targetSchema.Unique, targetSchema.Columns, true);
+
+        if (obsolete.Count == 0 && missing.Count == 0 && altered.Count == 0 && constraints.IsEmpty) {
             Logger.Info(this,$"Table '{name}' already up to date");
             return;
         }
@@ -167,10 +159,8 @@ public class SchemaService : ISchemaService {
                 await alteroperation.Prepare().ExecuteAsync(transaction);
             }
 
-            if(!existingSchema.Index.Equals(targetSchema.Index))
-                await UpdateIndices(Database, existingSchema, targetSchema, transaction);
-            if(!existingSchema.Unique.Equals(targetSchema.Unique))
-                await UpdateUniques(Database, existingSchema, targetSchema, missing, transaction);
+            await UpdateIndices(Database, targetSchema, constraints, transaction);
+            await UpdateUniques(Database, targetSchema.Name, constraints, missing, transaction);
         }
     }
 
@@ -185,35 +175,22 @@ public class SchemaService : ISchemaService {
         return Database.DBInfo.ListSchemataAsync(Database, options, transaction);
     }
 
-    async Task UpdateUniques(IDBClient client, TableSchema oldschema, TableSchema newschema, IReadOnlyCollection<ColumnDescriptor> addedColumns, Transaction transaction) {
-        List<UniqueDescriptor> obsolete = new(oldschema.Unique.Except(newschema.Unique));
-        List<UniqueDescriptor> missing = new(newschema.Unique.Except(oldschema.Unique)
-                                                      .Where(u => u.Columns.Length > 1 || !addedColumns.Any(c => c.IsUnique && c.Name == u.Columns[0])));
+    static bool IsAddressableUnquoted(string name) => name == name.ToLowerInvariant();
 
-        foreach (UniqueDescriptor drop in obsolete)
-            await client.NonQueryAsync(transaction, $"ALTER TABLE {newschema.Name} DROP CONSTRAINT IF EXISTS {drop.Name};");
+    async Task UpdateUniques(IDBClient client, string table, ConstraintDifference constraints, IReadOnlyCollection<ColumnDescriptor> addedColumns, Transaction transaction) {
+        foreach (UniqueDescriptor drop in constraints.ObsoleteUniques.Where(u => IsAddressableUnquoted(u.Name))) {
+            Logger.Info(this, $"Detected obsolete unique constraint '{drop.Name}'");
+            await client.NonQueryAsync(transaction, $"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {drop.Name};");
+        }
 
-        foreach(UniqueDescriptor add in missing)
-            await client.NonQueryAsync(transaction, $"ALTER TABLE {newschema.Name} ADD UNIQUE ({string.Join(",", add.Columns.Select(c => client.DBInfo.MaskColumn(c)))});");
+        foreach(UniqueDescriptor add in constraints.MissingUniques.Where(u => u.Columns.Length > 1 || !addedColumns.Any(c => c.IsUnique && c.Name == u.Columns[0])))
+            await client.NonQueryAsync(transaction, $"ALTER TABLE {table} ADD UNIQUE ({string.Join(",", add.Columns.Select(c => client.DBInfo.MaskColumn(c)))});");
     }
 
-    async Task UpdateIndices(IDBClient client, TableSchema oldschema, TableSchema newschema, Transaction transaction) {
-        List<IndexDescriptor> missing = new(newschema.Index.Where(i => oldschema.Index.All(i2 => i2.Name != i.Name)));
-        List<IndexDescriptor> altered = new();
-        List<string> obsolete = new();
-
-        foreach(IndexDescriptor index in oldschema.Index) {
-            IndexDescriptor newdefinition = newschema.Index.FirstOrDefault(i => i.Name == index.Name);
-            if (newdefinition == null) {
-                if (index.Columns.All(c => newschema.Columns.Any(col => col.Name == c)))
-                    // if any of the columns was removed from the current schema the index was removed automatically
-                    obsolete.Add(index.Name);
-            }
-            else {
-                if (!newdefinition.Columns.SequenceEqual(index.Columns) || (!string.IsNullOrEmpty(index.Type) && newdefinition.Type?.ToLower() != index.Type?.ToLower()))
-                    altered.Add(newdefinition);
-            }
-        }
+    async Task UpdateIndices(IDBClient client, TableSchema newschema, ConstraintDifference constraints, Transaction transaction) {
+        List<string> obsolete = constraints.ObsoleteIndices.Where(i => IsAddressableUnquoted(i.Name) && i.Columns.All(c => newschema.Columns.Any(col => col.Name == c)))
+                                           .Select(i => i.Name)
+                                           .ToList();
 
         if (obsolete.Count > 0) {
             Logger.Info(this, $"Detected obsolete index definition for '{string.Join(", ", obsolete)}'");
@@ -221,17 +198,14 @@ public class SchemaService : ISchemaService {
                 await client.NonQueryAsync(transaction, $"DROP INDEX IF EXISTS idx_{newschema.Name}_{index}");
         }
 
-        if(altered.Count > 0) {
-            Logger.Info(this, $"Detected altered index definition for '{string.Join(", ", altered.Select(i => i.Name))}'");
-            // CreateIndices emits DROP INDEX IF EXISTS before each CREATE, so an explicit
-            // drop here would double-drop and fail when a referenced column was just removed
-            // (engines like Postgres auto-drop indexes whose columns were dropped).
-            await CreateIndices(client, newschema.Name, altered, transaction);
+        if(constraints.AlteredIndices.Count > 0) {
+            Logger.Info(this, $"Detected altered index definition for '{string.Join(", ", constraints.AlteredIndices.Select(i => i.Name))}'");
+            await CreateIndices(client, newschema.Name, constraints.AlteredIndices, transaction);
         }
 
-        if(missing.Count > 0) {
-            Logger.Info(this, $"Detected missing index '{string.Join(", ", missing.Select(c => c.Name))}'");
-            await CreateIndices(client, newschema.Name, missing, transaction);
+        if(constraints.MissingIndices.Count > 0) {
+            Logger.Info(this, $"Detected missing index '{string.Join(", ", constraints.MissingIndices.Select(c => c.Name))}'");
+            await CreateIndices(client, newschema.Name, constraints.MissingIndices, transaction);
         }
     }
 

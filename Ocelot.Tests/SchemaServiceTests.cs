@@ -248,6 +248,9 @@ public class SchemaServiceTests {
         client.Setup(s => s.ReaderAsync(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>()))
               .Returns<Transaction, string, IEnumerable<object>>((transaction, command, parameters) => {
                                                                      object data;
+                                                                     if (PostgresCatalogQueries.Answer(command, dbInfo) is { } catalog)
+                                                                         return Task.FromResult(catalog);
+
                                                                      if (command.StartsWith("SELECT * FROM pg_views")) {
                                                                          return Task.FromResult(new Reader(new FakeReader(Array.Empty<string>(), Array.Empty<object[]>()), null, dbInfo));
                                                                      }
@@ -336,6 +339,9 @@ public class SchemaServiceTests {
 
         client.Setup(s => s.ReaderAsync(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>()))
               .Returns<Transaction, string, IEnumerable<object>>((transaction, command, parameters) => {
+                  if (PostgresCatalogQueries.Answer(command, dbInfo, "uq_uniqueconstraintentity_url", "slug") is { } catalog)
+                      return Task.FromResult(catalog);
+
                   if (command.StartsWith("SELECT * FROM pg_views")) {
                       // no views — entity is a plain table
                       return Task.FromResult(new Reader(new FakeReader(Array.Empty<string>(), Array.Empty<object[]>()), null, dbInfo));
@@ -406,6 +412,9 @@ public class SchemaServiceTests {
 
         client.Setup(s => s.ReaderAsync(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>()))
               .Returns<Transaction, string, IEnumerable<object>>((transaction, command, parameters) => {
+                  if (PostgresCatalogQueries.Answer(command, dbInfo, Enumerable.Range(0, 100).SelectMany(i => new[] { "url", "slug" }.Select(column => $"uniqueconstraintentity_{column}_key{(i == 0 ? "" : i.ToString())}")).ToArray()) is { } catalog)
+                      return Task.FromResult(catalog);
+
                   if (command.StartsWith("SELECT * FROM pg_views")) {
                       return Task.FromResult(new Reader(new FakeReader(Array.Empty<string>(), Array.Empty<object[]>()), null, dbInfo));
                   }
@@ -487,6 +496,9 @@ public class SchemaServiceTests {
 
         client.Setup(s => s.ReaderAsync(It.IsAny<Transaction>(), It.IsAny<string>(), It.IsAny<IEnumerable<object>>()))
               .Returns<Transaction, string, IEnumerable<object>>((transaction, command, parameters) => {
+                  if (PostgresCatalogQueries.Answer(command, dbInfo) is { } catalog)
+                      return Task.FromResult(catalog);
+
                   if (command.StartsWith("SELECT * FROM pg_views"))
                       return Task.FromResult(new Reader(new FakeReader(Array.Empty<string>(), Array.Empty<object[]>()), null, dbInfo));
 

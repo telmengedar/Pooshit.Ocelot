@@ -352,6 +352,12 @@ public class SQLiteInfo : DBInfo {
     }
 
     /// <inheritdoc />
+    public override bool IsColumnUnchanged(ColumnDescriptor existing, ColumnDescriptor target, string targetType) {
+        return base.IsColumnUnchanged(existing, target, targetType)
+               && (string)existing.DefaultValue == IdentifierGuard.Default(target.DefaultValue);
+    }
+
+    /// <inheritdoc />
     public override void CreateParameter(IDbCommand command, object parameterValue) {
         if (parameterValue is StreamParameter streamParameter) {
             streamParameter.Validate(false);
@@ -594,7 +600,7 @@ public class SQLiteInfo : DBInfo {
             AnalyseTableSql(tabledescriptor, Converter.Convert<string>(table.Rows[0]["sql"]));
 
             Clients.Tables.DataTable indices = client.Query("SELECT * FROM sqlite_master WHERE type='index' AND tbl_name=@1", tablename);
-            tabledescriptor.Indices = AnalyseIndexDefinitions(indices).ToArray();
+            tabledescriptor.Indices = AnalyseIndexDefinitions(indices, tabledescriptor.Name).ToArray();
             return tabledescriptor;
         }
         if(Converter.Convert<string>(table.Rows[0]["type"]) == "view") {
@@ -622,7 +628,7 @@ public class SQLiteInfo : DBInfo {
             AnalyseTableSql(tabledescriptor, Converter.Convert<string>(table.Rows[0]["sql"]));
 
             Clients.Tables.DataTable indices = await client.QueryAsync(transaction, "SELECT * FROM sqlite_master WHERE type='index' AND tbl_name=@1", tablename);
-            tabledescriptor.Index = AnalyseIndexDefinitions(indices).ToArray();
+            tabledescriptor.Index = AnalyseIndexDefinitions(indices, tabledescriptor.Name).ToArray();
             return tabledescriptor;
         }
         if(Converter.Convert<string>(table.Rows[0]["type"]) == "view") {
@@ -635,13 +641,13 @@ public class SQLiteInfo : DBInfo {
         throw new InvalidOperationException("Invalid entity type in database");
     }
 
-    IEnumerable<IndexDescriptor> AnalyseIndexDefinitions(Clients.Tables.DataTable table) {
+    IEnumerable<IndexDescriptor> AnalyseIndexDefinitions(Clients.Tables.DataTable table, string tablename) {
         foreach(Clients.Tables.DataRow row in table.Rows) {
             string sql = Converter.Convert<string>(row["sql"]);
             if(string.IsNullOrEmpty(sql))
                 continue;
 
-            Match match = Regex.Match(sql, @"^CREATE INDEX idx_(?<tablename>.+)_(?<name>.+) ON (?<table>.+) \((?<columns>.+)\)$");
+            Match match = Regex.Match(sql, $@"^CREATE INDEX idx_{Regex.Escape(tablename)}_(?<name>[^ ]+) ON [^ ]+ \((?<columns>.+)\)$", RegexOptions.IgnoreCase);
             if(match.Success)
                 yield return new IndexDescriptor(match.Groups["name"].Value, match.Groups["columns"].Value.Split(',').Select(c => c.Trim(' ', '\"', '[', ']')), null);
         }
@@ -683,20 +689,12 @@ public class SQLiteInfo : DBInfo {
 
     /// <inheritdoc />
     public override bool MustRecreateTable(string[] obsolete, EntityColumnDescriptor[] altered, EntityColumnDescriptor[] missing, TableDescriptor tableschema, EntityDescriptor entityschema) {
-        return obsolete.Length > 0
-               || altered.Length > 0
-               || missing.Any(m => m.IsUnique || m.PrimaryKey)
-               || !tableschema.Uniques.Equals(entityschema.Uniques)
-               || !tableschema.Indices.Equals(entityschema.Indices);
+        return true;
     }
 
     /// <inheritdoc />
     public override bool MustRecreateTable(string[] obsolete, ColumnDescriptor[] altered, ColumnDescriptor[] missing, TableSchema tableschema, TableSchema entityschema) {
-        return obsolete.Length > 0
-               || altered.Length > 0
-               || missing.Any(m => m.IsUnique || m.PrimaryKey)
-               || !tableschema.Unique.Equals(entityschema.Unique)
-               || !tableschema.Index.Equals(entityschema.Index);
+        return true;
     }
 
     /// <inheritdoc />
@@ -715,11 +713,11 @@ public class SQLiteInfo : DBInfo {
         if(!match.Success)
             throw new InvalidOperationException("Unable to analyse table information");
 
-        string[] columns = match.Groups["columns"].Value.Split(',').Select(c => c.Trim()).ToArray();
+        string[] columns = SplitColumnDefinitions(match.Groups["columns"].Value);
         descriptor.Columns = GetDefinitions(columns).Select(GetColumnDescriptor).ToArray();
 
 
-        descriptor.Uniques = AnalyseUniques(match.Groups["unique"].Captures.Cast<Capture>().Select(c => c.Value)).ToArray();
+        descriptor.Uniques = AnalyseUniques(match.Groups["unique"].Captures.Cast<Capture>().Select(c => c.Value), descriptor.Columns).ToArray();
     }
 
     void AnalyseTableSql(TableSchema descriptor, string sql) {
@@ -727,19 +725,26 @@ public class SQLiteInfo : DBInfo {
         if(!match.Success)
             throw new InvalidOperationException("Unable to analyse table information");
 
-        string[] columns = match.Groups["columns"].Value.Split(',').Select(c => c.Trim()).ToArray();
+        string[] columns = SplitColumnDefinitions(match.Groups["columns"].Value);
         descriptor.Columns = GetDefinitions(columns).Select(GetColumnDescriptor).ToArray();
 
 
-        descriptor.Unique = AnalyseUniques(match.Groups["unique"].Captures.Cast<Capture>().Select(c => c.Value)).ToArray();
+        descriptor.Unique = AnalyseUniques(match.Groups["unique"].Captures.Cast<Capture>().Select(c => c.Value), descriptor.Columns).ToArray();
     }
         
-    IEnumerable<UniqueDescriptor> AnalyseUniques(IEnumerable<string> definitions) {
-        foreach(string definition in definitions) {
-            string[] columns = definition.Trim().Split(',').Select(s => s.Trim(' ', '\'', '[', ']')).ToArray();
+    static string[] SplitColumnDefinitions(string definitions) {
+        return Regex.Split(definitions, ",(?=(?:[^']*'[^']*')*[^']*$)").Select(c => c.Trim()).ToArray();
+    }
 
-            yield return new UniqueDescriptor(null, columns);
+    IEnumerable<UniqueDescriptor> AnalyseUniques(IEnumerable<string> definitions, IEnumerable<ColumnDescriptor> columns) {
+        foreach(string definition in definitions) {
+            string[] uniqueColumns = definition.Trim().Split(',').Select(s => s.Trim(' ', '\'', '[', ']')).ToArray();
+
+            yield return new UniqueDescriptor(null, uniqueColumns);
         }
+
+        foreach(ColumnDescriptor column in columns.Where(c => c.IsUnique))
+            yield return new UniqueDescriptor(null, new[] { column.Name });
     }
 
     IEnumerable<string> GetDefinitions(IEnumerable<string> columns) {
@@ -749,7 +754,7 @@ public class SQLiteInfo : DBInfo {
     }
 
     ColumnDescriptor GetColumnDescriptor(string sql) {
-        Match match = Regex.Match(sql, @"^['\[]?(?<name>[^ '\]]+)['\]]?\s+(?<type>[^ ]+)(?<pk> PRIMARY KEY)?(?<ai> AUTOINCREMENT)?(?<uq> UNIQUE)?(?<nn> NOT NULL)?( DEFAULT '?(?<default>[^']+)'?)?$");
+        Match match = Regex.Match(sql, @"^['\[]?(?<name>[^ '\]]+)['\]]?\s+(?<type>[^ ]+)(?<pk> PRIMARY KEY)?(?<ai> AUTOINCREMENT)?(?<uq> UNIQUE)?(?<nn> NOT NULL)?( DEFAULT ('(?<default>[^']*)'|(?<default>[^']+)))?$");
         if(!match.Success)
             throw new InvalidOperationException("Error analysing column description sql");
 
@@ -758,7 +763,7 @@ public class SQLiteInfo : DBInfo {
                                                                           AutoIncrement = match.Groups["ai"].Success,
                                                                           PrimaryKey = match.Groups["pk"].Success,
                                                                           NotNull = match.Groups["nn"].Success,
-                                                                          DefaultValue = match.Groups["default"].Value,
+                                                                          DefaultValue = match.Groups["default"].Success ? match.Groups["default"].Value : null,
                                                                           IsUnique = match.Groups["uq"].Success
                                                                       };
         return descriptor;

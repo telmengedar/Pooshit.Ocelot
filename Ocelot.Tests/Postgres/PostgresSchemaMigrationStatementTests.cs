@@ -123,7 +123,7 @@ public class PostgresSchemaMigrationStatementTests {
     [TestCase(false)]
     [TestCase(true)]
     [Parallelizable]
-    public async Task UpdateSchema_WideEnumColumnsAreBigint_KeepsThemBigint(bool nullableProperties) {
+    public async Task UpdateSchema_WideEnumColumnsAreBigint_IssuesNoStatement(bool nullableProperties) {
         List<string> statements = [];
         Mock<IDBClient> client = PostgresCatalogClient.Create("wideenumentity", statements,
                                                               ("id", "bigint", false),
@@ -136,8 +136,6 @@ public class PostgresSchemaMigrationStatementTests {
         else
             await Update<WideEnumEntity>(client.Object, true);
 
-        Assert.That(statements, Has.Count.EqualTo(1));
-        Assert.That(statements[0], Does.Match("ALTER COLUMN \"rights\" TYPE int8"));
-        Assert.That(statements[0], Does.Match("ALTER COLUMN \"mask\" TYPE int8"));
+        Assert.That(statements, Is.Empty);
     }
 }

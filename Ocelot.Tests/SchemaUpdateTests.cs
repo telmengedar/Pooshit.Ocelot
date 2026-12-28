@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
 using Microsoft.Data.Sqlite;
 using Moq;
 using NUnit.Framework;
@@ -147,19 +148,14 @@ namespace Pooshit.Ocelot.Tests {
 
         [Test, Parallelizable]
         public void DontCreateViewTwice() {
-            Mock<IDBInfo> dbinfomock = new();
-            dbinfomock.Setup(i => i.DropView(It.IsAny<IDBClient>(), It.IsAny<ViewDescriptor>())).Callback(() => { Assert.Fail("View should not get dropped"); });
-            dbinfomock.Setup(i => i.GetSchema(It.IsAny<IDBClient>(), It.IsAny<string>())).Returns(new ViewDescriptor("testview") {
-                SQL = "SELECT 2 AS first,\n\t3+4 AS second,\n\t'test' AS third"
-            });
+            IDBClient dbclient = TestData.CreateDatabaseAccess();
+            EntityManager entitymanager = new(dbclient);
+            entitymanager.UpdateSchema<TestView>();
+            long schemaVersion = Convert.ToInt64(dbclient.Scalar("PRAGMA schema_version"));
 
-            Mock<IDBClient> clientmock = new();
-            clientmock.SetupGet(c => c.DBInfo).Returns(dbinfomock.Object);
+            entitymanager.UpdateSchema<TestView>();
 
-            EntityDescriptorCache cache = new();
-            SchemaUpdater updater = new(cache);
-
-            updater.Update<TestView>(clientmock.Object);
+            Assert.That(Convert.ToInt64(dbclient.Scalar("PRAGMA schema_version")), Is.EqualTo(schemaVersion));
         }
 
         [Test, Parallelizable]
