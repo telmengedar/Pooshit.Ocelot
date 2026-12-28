@@ -32,7 +32,8 @@ public sealed class StreamTestEnvironment : IDisposable {
             using DbCommand command = administration.CreateCommand();
             command.CommandText = $"CREATE SCHEMA {schema}";
             command.ExecuteNonQuery();
-            connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(administrationConnectionString) { SearchPath = schema }.ToString());
+            ConnectionString = new NpgsqlConnectionStringBuilder(administrationConnectionString) { SearchPath = schema }.ToString();
+            connection = new NpgsqlConnection(ConnectionString);
             Client = ClientFactory.Create(connection, new PostgreInfo());
         }
         else {
@@ -61,9 +62,9 @@ public sealed class StreamTestEnvironment : IDisposable {
     public EntityManager Entities { get; }
 
     /// <summary>
-    /// Connection string for independently owned connections to this test database.
+    /// Connection string, password included, for independently owned PostgreSQL connections; null on SQLite.
     /// </summary>
-    public string ConnectionString => connection.ConnectionString;
+    public string ConnectionString { get; }
 
     /// <inheritdoc />
     public void Dispose() {

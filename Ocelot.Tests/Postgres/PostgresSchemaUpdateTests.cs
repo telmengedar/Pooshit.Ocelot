@@ -12,6 +12,7 @@ using Pooshit.Ocelot.Entities.Operations;
 using Pooshit.Ocelot.Entities.Operations.Prepared;
 using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Schemas;
+using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
 using Pooshit.Ocelot.Tests.Models;
 
@@ -197,19 +198,10 @@ namespace Pooshit.Ocelot.Tests.Postgres {
         /// </summary>
         [Test, Parallelizable]
         public async Task NamedSingleColumnUniqueNotDuplicatedOnRepeatedUpdateSchema() {
-            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-                Assert.Inconclusive("Test only active on local dev machine — set POSTGRES_CONNECTION to run");
-
-            IDBClient dbclient = ClientFactory.Create(
-                () => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")),
-                new PostgreInfo(),
-                true);
+            using PostgresTestDatabase database = new();
+            IDBClient dbclient = database.CreateClient();
 
             SchemaService schemaService = new(dbclient);
-
-            // ensure a clean slate
-            if (await schemaService.ExistsSchema<UniqueConstraintEntity>())
-                await dbclient.NonQueryAsync(null, "DROP TABLE uniqueconstraintentity CASCADE");
 
             // first creation
             await schemaService.CreateOrUpdateSchema<UniqueConstraintEntity>();
@@ -233,19 +225,10 @@ namespace Pooshit.Ocelot.Tests.Postgres {
         /// </summary>
         [Test, Parallelizable]
         public async Task UnnamedSingleColumnUniqueNotDuplicatedOnRepeatedUpdateSchema() {
-            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-                Assert.Inconclusive("Test only active on local dev machine — set POSTGRES_CONNECTION to run");
-
-            IDBClient dbclient = ClientFactory.Create(
-                () => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")),
-                new PostgreInfo(),
-                true);
+            using PostgresTestDatabase database = new();
+            IDBClient dbclient = database.CreateClient();
 
             SchemaService schemaService = new(dbclient);
-
-            // ensure a clean slate
-            if (await schemaService.ExistsSchema<UniqueConstraintEntity>())
-                await dbclient.NonQueryAsync(null, "DROP TABLE uniqueconstraintentity CASCADE");
 
             // first creation
             await schemaService.CreateOrUpdateSchema<UniqueConstraintEntity>();
