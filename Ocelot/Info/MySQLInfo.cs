@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Threading.Tasks;
 using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Entities.Descriptors;
@@ -27,6 +28,9 @@ public class MySQLInfo : DBInfo {
 
     /// <inheritdoc />
     public override string LikeTerm => "LIKE";
+
+    /// <inheritdoc />
+    internal override bool DividesAsWhole(MethodInfo function, Type argument) => false;
 
     /// <inheritdoc />
     public override void Replace(ExpressionVisitor visitor, IOperationPreparator preparator, Expression value, Expression src, Expression target) {

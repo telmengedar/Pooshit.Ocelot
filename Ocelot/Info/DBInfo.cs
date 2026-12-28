@@ -4,6 +4,7 @@ using System.Data;
 using System.Data.Common;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -327,6 +328,14 @@ public abstract class DBInfo : IDBInfo {
     /// <param name="preparator">preparator to which to add sql</param>
     /// <param name="column">column to modify</param>
     public abstract void AlterColumn(OperationPreparator preparator, ColumnDescriptor column);
+
+    /// <summary>
+    /// determines whether an operand known as whole number is one for the division of the database
+    /// </summary>
+    /// <param name="function">function computing the operand, null for a column or value</param>
+    /// <param name="argument">number type of the column or value, or the one the function is applied to, if it has one</param>
+    /// <returns>true when dividing by the operand can truncate</returns>
+    internal virtual bool DividesAsWhole(MethodInfo function, Type argument) => true;
 
     /// <inheritdoc />
     public void Append(IDBField field, IOperationPreparator preparator, Func<Type, EntityDescriptor> descriptorgetter, string tablealias = null) {
