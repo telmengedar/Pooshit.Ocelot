@@ -15,13 +15,21 @@ namespace Pooshit.Ocelot.Clients {
         readonly TransactionConnection connection;
         readonly SemaphoreSlim semaphore;
         bool commited;
+        bool released;
 
 
         internal Transaction(IDBInfo dbinfo, IConnection connection, SemaphoreSlim semaphore) {
             this.dbinfo = dbinfo;
             this.connection = new TransactionConnection(connection);
             this.semaphore = semaphore;
-            DbTransaction = dbinfo.BeginTransaction(connection.Connection, semaphore);
+            try {
+                DbTransaction = dbinfo.BeginTransaction(connection.Connection, semaphore);
+            }
+            catch {
+                GC.SuppressFinalize(this);
+                connection.Dispose();
+                throw;
+            }
         }
 
         /// <summary>
@@ -70,14 +78,20 @@ namespace Pooshit.Ocelot.Clients {
         /// </summary>
         public void Dispose() {
             GC.SuppressFinalize(this);
-            if(DbTransaction != null) {
-                if(!commited)
-                    DbTransaction.Rollback();
-                DbTransaction.Dispose();
-                dbinfo.EndTransaction(semaphore);
-                
+            try {
+                if(DbTransaction != null) {
+                    if(!commited)
+                        DbTransaction.Rollback();
+                    DbTransaction.Dispose();
+                }
             }
-            connection.InnerConnection.Dispose();
+            finally {
+                if(!released) {
+                    released = true;
+                    dbinfo.EndTransaction(semaphore);
+                    connection.InnerConnection.Dispose();
+                }
+            }
         }
 
         /// <summary>

@@ -242,9 +242,14 @@ public class Reader : IDataReader {
             Semaphore?.Release();
             return;
         }
-        reader.Dispose();
-        command?.Dispose();
-        Semaphore?.Release();
+        try {
+            reader.Dispose();
+        }
+        finally {
+            command?.Dispose();
+            Semaphore?.Release();
+            Semaphore = null;
+        }
     }
 
     /// <inheritdoc />
