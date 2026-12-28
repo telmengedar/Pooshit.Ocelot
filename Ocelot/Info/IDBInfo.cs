@@ -148,6 +148,40 @@ public interface IDBInfo {
     bool IsTypeEqual(string lhs, string rhs);
 
     /// <summary>
+    /// determines whether a column in database already matches the column of a model, so no schema change is needed
+    /// </summary>
+    /// <param name="existing">column as found in database</param>
+    /// <param name="target">column of the model</param>
+    /// <param name="targetType">database type of the model column</param>
+    /// <returns>true if the column doesn't have to be altered</returns>
+    bool IsColumnUnchanged(ColumnDescriptor existing, ColumnDescriptor target, string targetType);
+
+    /// <summary>
+    /// get the name under which the database stores an index of a table
+    /// </summary>
+    /// <param name="table">name of the table</param>
+    /// <param name="index">name of the index in the model</param>
+    /// <returns>stored name of the index</returns>
+    string GetStoredIndexName(string table, string index);
+
+    /// <summary>
+    /// creates a view
+    /// </summary>
+    /// <param name="client">database access</param>
+    /// <param name="name">name of the view</param>
+    /// <param name="definition">statement creating the view</param>
+    void CreateView(IDBClient client, string name, string definition);
+
+    /// <summary>
+    /// determines whether a view in database was created by the specified statement
+    /// </summary>
+    /// <param name="client">database access</param>
+    /// <param name="view">view as found in database</param>
+    /// <param name="definition">statement creating the view</param>
+    /// <returns>true if the view doesn't have to be recreated</returns>
+    bool IsViewUnchanged(IDBClient client, ViewDescriptor view, string definition);
+
+    /// <summary>
     /// get db representation type
     /// </summary>
     /// <param name="type"></param>

@@ -1,0 +1,2 @@
+CREATE MATERIALIZED VIEW materializedview AS
+SELECT 2 AS first
