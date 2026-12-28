@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Moq;
-using Npgsql;
 using NUnit.Framework;
 using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Entities;
@@ -334,17 +333,11 @@ public class LateralJoinTests {
 
     [Test]
     public async Task LateralJoin_Postgres_RoundTrip_EachOuterRowJoinsInner() {
-        string connString = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION");
-        if (string.IsNullOrEmpty(connString))
-            Assert.Inconclusive("POSTGRES_CONNECTION not set — Postgres round-trip tests skipped");
-
-        IDBClient dbClient = ClientFactory.Create(() => new NpgsqlConnection(connString), new PostgreInfo(), true);
-        IEntityManager em = new EntityManager(dbClient);
+        using PostgresTestDatabase database = new();
+        IEntityManager em = new EntityManager(database.CreateClient());
 
         em.UpdateSchema<ValueModel>();
         em.UpdateSchema<ValueModel2>();
-        em.Delete<ValueModel>().Execute();
-        em.Delete<ValueModel2>().Execute();
 
         // Seed: three outer rows
         await em.Insert<ValueModel>().Columns(v => v.Integer, v => v.String).ExecuteAsync(1, "outer-1");
@@ -371,17 +364,11 @@ public class LateralJoinTests {
 
     [Test]
     public async Task LeftLateralJoin_Postgres_RoundTrip_PreservesOuterRowsWhenNoInner() {
-        string connString = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION");
-        if (string.IsNullOrEmpty(connString))
-            Assert.Inconclusive("POSTGRES_CONNECTION not set — Postgres round-trip tests skipped");
-
-        IDBClient dbClient = ClientFactory.Create(() => new NpgsqlConnection(connString), new PostgreInfo(), true);
-        IEntityManager em = new EntityManager(dbClient);
+        using PostgresTestDatabase database = new();
+        IEntityManager em = new EntityManager(database.CreateClient());
 
         em.UpdateSchema<ValueModel>();
         em.UpdateSchema<ValueModel2>();
-        em.Delete<ValueModel>().Execute();
-        em.Delete<ValueModel2>().Execute();
 
         // Three outer rows but NO inner rows
         await em.Insert<ValueModel>().Columns(v => v.Integer).ExecuteAsync(1);
