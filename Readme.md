@@ -165,6 +165,8 @@ The entitymanager only connects to the database when an operation is executed. T
 EntityManager entitymanager = new EntityManager(DBClient.CreateSQLite("database.db3"));
 ```
 
+Ocelot sets no timeout on statement execution, so a `Command Timeout` in the connection string does not bound it, although preparing a statement and `COMMIT` still obeyed it in PostgreSQL measurements.
+
 ### Creating entity schemes
 
 To work with an entity you have to create the table for that entity at some point. This only works if the entity doesn't exist already.

@@ -215,10 +215,12 @@ public class FieldMapper<TModel> : IFieldMapper<TModel> {
         PreparedLoadOperation<TLoad> prepared = operation.Prepare(false);
         WindowReader<TWindow> windowReader = await prepared.ExecuteWindowedReaderAsync<TWindow>(windowedAggregate, cancellationToken);
 
-        // Eagerly read row 1 so the WindowedReader proxy can resolve WindowValue and WindowOrdinal
         bool hasFirstRow;
+        TModel firstEntity = default;
         try {
             hasFirstRow = await windowReader.Reader.ReadAsync(cancellationToken);
+            if (hasFirstRow)
+                firstEntity = EntityFromCurrentRow(windowReader.Reader, resolvedFields);
         }
         catch {
             windowReader.Reader.Dispose();
@@ -230,9 +232,6 @@ public class FieldMapper<TModel> : IFieldMapper<TModel> {
             windowReader.Reader.Dispose();
             return new WindowResult<TModel, TWindow>(EmptySequence(), windowReader.WindowValue);
         }
-
-        // Materialize first row (WindowedReader has already resolved WindowOrdinal)
-        TModel firstEntity = EntityFromCurrentRow(windowReader.Reader, resolvedFields);
 
         // SQLite (single-connection) buffering branch
         if (!prepared.DBClient.DBInfo.MultipleConnectionsSupported) {

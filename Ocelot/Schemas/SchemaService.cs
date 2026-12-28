@@ -170,7 +170,7 @@ public class SchemaService : ISchemaService {
             if(!existingSchema.Index.Equals(targetSchema.Index))
                 await UpdateIndices(Database, existingSchema, targetSchema, transaction);
             if(!existingSchema.Unique.Equals(targetSchema.Unique))
-                await UpdateUniques(Database, existingSchema, targetSchema, transaction);
+                await UpdateUniques(Database, existingSchema, targetSchema, missing, transaction);
         }
     }
 
@@ -185,9 +185,10 @@ public class SchemaService : ISchemaService {
         return Database.DBInfo.ListSchemataAsync(Database, options, transaction);
     }
 
-    async Task UpdateUniques(IDBClient client, TableSchema oldschema, TableSchema newschema, Transaction transaction) {
+    async Task UpdateUniques(IDBClient client, TableSchema oldschema, TableSchema newschema, IReadOnlyCollection<ColumnDescriptor> addedColumns, Transaction transaction) {
         List<UniqueDescriptor> obsolete = new(oldschema.Unique.Except(newschema.Unique));
-        List<UniqueDescriptor> missing = new(newschema.Unique.Except(oldschema.Unique));
+        List<UniqueDescriptor> missing = new(newschema.Unique.Except(oldschema.Unique)
+                                                      .Where(u => u.Columns.Length > 1 || !addedColumns.Any(c => c.IsUnique && c.Name == u.Columns[0])));
 
         foreach (UniqueDescriptor drop in obsolete)
             await client.NonQueryAsync(transaction, $"ALTER TABLE {newschema.Name} DROP CONSTRAINT IF EXISTS {drop.Name};");

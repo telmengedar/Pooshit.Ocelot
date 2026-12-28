@@ -506,6 +506,7 @@ public class PostgreInfo : DBInfo {
             case Types.UInt16:
             case Types.Int16:
             case Types.Int2:
+            case Types.SmallInt:
                 return "int2";
             case Types.Single:
             case Types.Float:
@@ -617,8 +618,9 @@ public class PostgreInfo : DBInfo {
     }
 
     void ColumnType(IOperationPreparator operation, ColumnDescriptor column) {
-        string pgtype = (column is EntityColumnDescriptor entitycolumn ? VectorAttribute.GetColumnType(entitycolumn.Property, this) : null)
-                        ?? GetDBType(column.Type, column.Length);
+        string pgtype = column is EntityColumnDescriptor entitycolumn && !IsWideEnum(entitycolumn.Property.PropertyType)
+                            ? EntityColumnType(entitycolumn)
+                            : GetDBType(column.Type, column.Length);
         if(column.AutoIncrement) {
             if(pgtype == "int4")
                 operation.AppendText("serial4");
@@ -642,8 +644,16 @@ public class PostgreInfo : DBInfo {
                 throw new InvalidOperationException("Autoincrement with postgre only allowed with integer types");
         }
         else {
-            operation.AppendText(VectorAttribute.GetColumnType(column.Property, this) ?? GetDBType(column.Property.PropertyType, SizeAttribute.GetLength(column.Property)));
+            operation.AppendText(EntityColumnType(column));
         }
+    }
+
+    string EntityColumnType(EntityColumnDescriptor column) {
+        return VectorAttribute.GetColumnType(column.Property, this) ?? GetDBType(column.Property.PropertyType, SizeAttribute.GetLength(column.Property));
+    }
+
+    static bool IsWideEnum(Type type) {
+        return type.IsEnum && Type.GetTypeCode(type) is TypeCode.Int64 or TypeCode.UInt64;
     }
 
     string ColumnAttributes(ColumnDescriptor column) {
@@ -694,7 +704,9 @@ public class PostgreInfo : DBInfo {
         preparator.AppendText("ALTER COLUMN");
         preparator.AppendText(MaskColumn(column.Name));
         preparator.AppendText("TYPE");
-        ColumnType(preparator, column);
+        if(column is EntityColumnDescriptor entitycolumn && IsWideEnum(Nullable.GetUnderlyingType(entitycolumn.Property.PropertyType) ?? entitycolumn.Property.PropertyType))
+            preparator.AppendText("int8");
+        else ColumnType(preparator, column);
     }
 
     /// <inheritdoc />
