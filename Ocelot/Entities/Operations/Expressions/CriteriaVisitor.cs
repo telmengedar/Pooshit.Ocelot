@@ -443,8 +443,8 @@ public class CriteriaVisitor : ExpressionVisitor {
             
         if(node.Member is PropertyInfo) {
             Expression host = node.Expression ?? node;
-            if(host.NodeType == ExpressionType.Call) {
-                VisitMethodCall((MethodCallExpression)host);
+            if(host is MethodCallExpression call) {
+                VisitCallMember(node, call);
                 return node;
             }
             AppendMemberValue(node.Expression ?? node, node.Member);
@@ -466,9 +466,19 @@ public class CriteriaVisitor : ExpressionVisitor {
         return node;
     }
 
+    void VisitCallMember(MemberExpression node, MethodCallExpression call) {
+        if(ExpressionAnalysis.IsStubMember(node))
+            VisitMethodCall(call);
+        else if(ExpressionAnalysis.IsCaptured(node))
+            AppendConstantValue(ExpressionAnalysis.Evaluate(node));
+        else throw new NotImplementedException($"'{node.Member.Name}' on the result of '{call.Method.DeclaringType?.Name}.{call.Method.Name}' is not supported: {node}");
+    }
+
     /// <inheritdoc />
     protected override Expression VisitUnary(UnaryExpression node) {
-        if(node.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.Quote)
+        if(node.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked)
+            return VisitConversion(node);
+        if(node.NodeType == ExpressionType.Quote)
             return base.VisitUnary(node);
 
         AppendValueRemainder();
@@ -487,6 +497,34 @@ public class CriteriaVisitor : ExpressionVisitor {
         return node;
     }
 
+    Expression VisitConversion(UnaryExpression node) {
+        if(ExpressionAnalysis.IsEvaluated(node)) {
+            AppendValueRemainder();
+            AppendConstantValue(ExpressionAnalysis.Evaluate(node));
+            return node;
+        }
+
+        if(ExpressionAnalysis.KeepsValue(node))
+            return base.VisitUnary(node);
+
+        bool truncates = ExpressionAnalysis.IsIntegral(node.Type) && !ExpressionAnalysis.IsIntegral(node.Operand.Type);
+        string remedy = truncates ? "use Math.Floor, Math.Ceiling or Math.Round" : "drop the cast";
+        throw new NotSupportedException($"Conversion from '{(Nullable.GetUnderlyingType(node.Operand.Type) ?? node.Operand.Type).Name}' to '{(Nullable.GetUnderlyingType(node.Type) ?? node.Type).Name}' can change the value and is not supported, {remedy}: {node}");
+    }
+
+    void EnsureDivisionKind(BinaryExpression division) {
+        if(!ExpressionAnalysis.IsNumeric(division.Type))
+            return;
+
+        DBInfo info = dbInfo as DBInfo;
+        if(ExpressionAnalysis.IsIntegral(division.Type)) {
+            if(ExpressionAnalysis.HoldsUnprovenTruncation(division.Left, info) || ExpressionAnalysis.HoldsUnprovenTruncation(division.Right, info))
+                throw new NotSupportedException($"Whole number division would be computed as fractional division, convert a captured value before building the expression, or drop the cast on a column and use floating division: {division}");
+        }
+        else if(ExpressionAnalysis.IsProvenWhole(division.Left, info) && ExpressionAnalysis.IsProvenWhole(division.Right, info))
+            throw new NotSupportedException($"Fractional division would be computed as integer division, multiply an operand by 1.0: {division}");
+    }
+
     /// <inheritdoc />
     protected override Expression VisitBinary(BinaryExpression node) {
         AppendValueRemainder();
@@ -499,10 +537,20 @@ public class CriteriaVisitor : ExpressionVisitor {
             return node;
         }
 
+        if(node.NodeType == ExpressionType.Divide)
+            EnsureDivisionKind(node);
+
+        Expression left = node.Left;
+        Expression right = node.Right;
+        if(node.NodeType == ExpressionType.And) {
+            left = ExpressionAnalysis.DropMaskedNarrowing(node.Left, node.Right);
+            right = ExpressionAnalysis.DropMaskedNarrowing(node.Right, node.Left);
+        }
+
         AppendParenthesized(GetPriority(node.NodeType, false), () => {
-            VisitOperand(node.Left, node.NodeType);
+            VisitOperand(left, node.NodeType);
             AddOperant(node.NodeType, false);
-            VisitOperand(node.Right, node.NodeType, false, true);
+            VisitOperand(right, node.NodeType, false, true);
         });
         return node;
     }
@@ -603,6 +651,11 @@ public class CriteriaVisitor : ExpressionVisitor {
                     break;
                 case "ToLower":
                     dbInfo.ToLower(this, preparator, node.Object);
+                    break;
+                default:
+                    if(!ExpressionAnalysis.IsCaptured(node))
+                        throw new NotImplementedException($"'{nameof(String)}.{node.Method.Name}' is not supported: {node}");
+                    AppendConstantValue(ExpressionAnalysis.Evaluate(node));
                     break;
             }
             return node;

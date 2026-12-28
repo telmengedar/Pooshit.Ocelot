@@ -376,6 +376,16 @@ public class PostgreInfo : DBInfo {
     /// </summary>
     public override string ColumnIndicator => "\"";
 
+    /// <inheritdoc />
+    internal override bool DividesAsWhole(MethodInfo function, Type argument) {
+        return function?.Name switch {
+            nameof(DB.Floor) or nameof(DB.Ceiling) => false,
+            nameof(DB.Sum) => argument == typeof(int) || argument == typeof(uint) || argument == typeof(short) || argument == typeof(ushort)
+                              || argument == typeof(byte) || argument == typeof(sbyte) || argument == typeof(char),
+            _ => argument != typeof(BigInteger)
+        };
+    }
+
     /// <summary>
     /// term used for like expression
     /// </summary>
