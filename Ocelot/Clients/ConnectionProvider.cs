@@ -23,16 +23,28 @@ class ConnectionProvider : IConnectionProvider {
     /// <inheritdoc />
     public IConnection Connect() {
         DBConnection connection = new(provider(), disposeconnection);
-        if (connection.Connection.State != ConnectionState.Open)
-            connection.Connection.Open();
+        try {
+            if (connection.Connection.State != ConnectionState.Open)
+                connection.Connection.Open();
+        }
+        catch {
+            connection.Dispose();
+            throw;
+        }
         return connection;
     }
 
     /// <inheritdoc />
     public async Task<IConnection> ConnectAsync() {
         DBConnection connection = new(provider(), disposeconnection);
-        if (connection.Connection.State != ConnectionState.Open)
-            await connection.Connection.OpenAsync();
+        try {
+            if (connection.Connection.State != ConnectionState.Open)
+                await connection.Connection.OpenAsync();
+        }
+        catch {
+            connection.Dispose();
+            throw;
+        }
         return connection;
     }
 }

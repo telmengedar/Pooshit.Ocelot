@@ -32,17 +32,6 @@ public class DBClient : ADbClient {
     /// <inheritdoc />
     public override IConnectionProvider Connection { get; }
 
-    DbCommand PrepareCommand(IConnection connection, string commandtext, IEnumerable<object> parameters) {
-        DbCommand command = connection.Connection.CreateCommand();
-        command.CommandText = commandtext;
-        command.CommandTimeout = 0;
-
-        foreach (object value in parameters)
-            DBInfo.CreateParameter(command, value);
-
-        return command;
-    }
-
     IConnection Connect(Transaction transaction) => transaction?.Connect() ?? Connection.Connect();
 
     Task<IConnection> ConnectAsync(Transaction transaction) => transaction?.ConnectAsync() ?? Connection.ConnectAsync();
@@ -228,12 +217,26 @@ public class DBClient : ADbClient {
 
     PreparedCommand PrepareCommand(Transaction transaction, string commandString, IEnumerable<object> parameters, bool prepare) {
         IConnection connection = Connect(transaction);
-        DbCommand command = PrepareCommand(connection, commandString, parameters);
-        if (prepare)
-            command.Prepare();
-        if (transaction != null)
-            command.Transaction = transaction.DbTransaction;
-        return new PreparedCommand(connection, command);
+        DbCommand command = null;
+        try {
+            command = connection.Connection.CreateCommand();
+            command.CommandText = commandString;
+            command.CommandTimeout = 0;
+
+            foreach (object value in parameters)
+                DBInfo.CreateParameter(command, value);
+
+            if (prepare)
+                command.Prepare();
+            if (transaction != null)
+                command.Transaction = transaction.DbTransaction;
+            return new PreparedCommand(connection, command);
+        }
+        catch {
+            command?.Dispose();
+            connection.Dispose();
+            throw;
+        }
     }
 
     /// <inheritdoc />
