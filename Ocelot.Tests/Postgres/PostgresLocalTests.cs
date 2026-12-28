@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
-using Npgsql;
 using NUnit.Framework;
 using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.CustomTypes;
@@ -15,6 +15,7 @@ using Pooshit.Ocelot.Extensions;
 using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Schemas;
+using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
 using Pooshit.Ocelot.Tests.Models;
 
@@ -30,10 +31,8 @@ public class PostgresLocalTests {
     [Test]
     public async Task BigInteger() {
         
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
 
         BigIntData entity = new() {
@@ -57,10 +56,8 @@ public class PostgresLocalTests {
 
     [Test]
     public async Task BigIntegerRange() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-            
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
 
         BigIntData entity = new() {
@@ -95,12 +92,48 @@ public class PostgresLocalTests {
 
     }
 
+    [Test, Parallelizable]
+    public async Task Load_BigIntegerRangeBeyondDecimal_ReturnsStoredBounds() {
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
+        EntityManager entitymanager = new(dbclient);
+        BigInteger lower = System.Numerics.BigInteger.Parse("123456789012345678901234567890123456789");
+        await new SchemaService(dbclient).CreateOrUpdateSchema<BigIntData>();
+        await entitymanager.Insert<BigIntData>()
+                           .Columns(d => d.Data, d => d.Range)
+                           .ExecuteAsync(0, new Range<BigInteger>(lower, lower + 10) { UpperInclusive = false });
+
+        BigIntData asynchronous = (await entitymanager.Load<BigIntData>().ExecuteEntitiesAsync().ToArray()).Single();
+        BigIntData synchronous = entitymanager.Load<BigIntData>().ExecuteEntities().Single();
+
+        foreach (Range<BigInteger> range in new[] { asynchronous.Range, synchronous.Range }) {
+            Assert.That(range.Lower, Is.EqualTo(lower));
+            Assert.That(range.Upper, Is.EqualTo(lower + 10));
+            Assert.That(range.LowerInclusive, Is.True);
+            Assert.That(range.UpperInclusive, Is.False);
+        }
+    }
+
+    [TestCase("(,5]"), TestCase("[5,)"), TestCase("(,)"), TestCase("empty"), Parallelizable]
+    public async Task Load_UnboundedOrEmptyNumericRange_LeavesRangeNull(string range) {
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
+        EntityManager entitymanager = new(dbclient);
+        await new SchemaService(dbclient).CreateOrUpdateSchema<BigIntData>();
+        await dbclient.NonQueryAsync($"INSERT INTO bigintdata (data, range) VALUES (7, '{range}')");
+
+        BigIntData asynchronous = (await entitymanager.Load<BigIntData>().ExecuteEntitiesAsync().ToArray()).Single();
+        BigIntData synchronous = entitymanager.Load<BigIntData>().ExecuteEntities().Single();
+
+        Assert.That(asynchronous.Data, Is.EqualTo(new BigInteger(7)));
+        Assert.That(asynchronous.Range, Is.Null);
+        Assert.That(synchronous.Range, Is.Null);
+    }
+
     [Test]
     public async Task GenerateCreateStatement_AgainstRealPostgres_GeneratedDdlExecutesSuccessfully() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         SchemaService schemaService = new(dbclient);
         await schemaService.CreateOrUpdateSchema<BigIntData>();
 
@@ -116,13 +149,12 @@ public class PostgresLocalTests {
 
     [Test, Parallelizable]
     public async Task LoadArrayPrepared() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
 
         string[] terms = ["motherfucker", "retard", "asshole", "bitch", "fuck"];
+        await FillDictionary(entitymanager, terms);
         Word[] result = await entitymanager.Load<Word>()
                                            .Where(w => w.Text.In(DBParameter<string[]>.Value))
                                            .Prepare()
@@ -132,13 +164,12 @@ public class PostgresLocalTests {
 
     [Test, Parallelizable]
     public async Task LoadArrayUnprepared() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
 
         string[] terms = ["motherfucker", "retard", "asshole", "bitch", "fuck"];
+        await FillDictionary(entitymanager, terms);
         Word[] result = await entitymanager.Load<Word>()
                                            .Where(w => w.Text.In(DBParameter<string[]>.Value))
                                            .ExecuteEntitiesAsync([terms]).ToArray();
@@ -147,11 +178,10 @@ public class PostgresLocalTests {
 
     [Test, Parallelizable]
     public async Task LoadArrayUnpreparedNewArray() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
+        await FillDictionary(entitymanager, ["motherfucker", "retard", "asshole", "bitch", "fuck"]);
 
         Word[] result = await entitymanager.Load<Word>()
                                            .Where(w => w.Text.In(new[] { "motherfucker", "retard", "asshole", "bitch", "fuck" }))
@@ -161,13 +191,12 @@ public class PostgresLocalTests {
 
     [Test, Parallelizable]
     public async Task LoadArrayWithoutParameterPrepared() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
 
         string[] terms = ["motherfucker", "retard", "asshole", "bitch", "fuck"];
+        await FillDictionary(entitymanager, terms);
         Word[] result = await entitymanager.Load<Word>()
                                            .Where(w => w.Text.In(terms))
                                            .Prepare()
@@ -177,13 +206,12 @@ public class PostgresLocalTests {
 
     [Test, Parallelizable]
     public async Task LoadArrayWithoutParameterUnprepared() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
 
         string[] terms = ["motherfucker", "retard", "asshole", "bitch", "fuck"];
+        await FillDictionary(entitymanager, terms);
         Word[] result = await entitymanager.Load<Word>()
                                            .Where(w => w.Text.In(terms))
                                            .ExecuteEntitiesAsync().ToArray();
@@ -192,29 +220,28 @@ public class PostgresLocalTests {
 
     [Test, Parallelizable]
     public async Task LoadNotInArrayPrepared() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
-
-        IDBClient dbclient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        using PostgresTestDatabase database = new();
+        IDBClient dbclient = database.CreateClient();
         EntityManager entitymanager = new(dbclient);
 
         string[] terms = ["motherfucker", "retard", "asshole", "bitch", "fuck"];
+        await FillDictionary(entitymanager, terms);
         Word[] result = await entitymanager.Load<Word>()
                                            .Where(w => !w.Text.In(DBParameter<string[]>.Value))
                                            .Limit(10)
                                            .ExecuteEntitiesAsync([terms]).ToArray();
         Assert.AreEqual(10, result.Length);
+        Assert.That(result.Select(w => w.Text), Has.None.Matches<string>(text => terms.Contains(text)));
     }
 
     [Test, Parallelizable]
     public async Task TransferDoesntHang() {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")))
-            Assert.Inconclusive("Test only active on local dev machine");
+        using PostgresTestDatabase database = new();
 
         IEntityManager sourceDatabase=new EntityManager(ClientFactory.Create(new SqliteConnection("Data Source=:memory:"), new SQLiteInfo()));
         sourceDatabase.Create<ValueModel>();
             
-        IDBClient targetClient = ClientFactory.Create(() => new NpgsqlConnection(Environment.GetEnvironmentVariable("POSTGRES_CONNECTION")), new PostgreInfo(), true);
+        IDBClient targetClient = database.CreateClient();
         IEntityManager targetDatabase = new EntityManager(targetClient);
 
         if (targetDatabase.Exists("valuemodel"))
@@ -254,5 +281,14 @@ public class PostgresLocalTests {
         }
 
         Assert.Pass();
+    }
+
+    static async Task FillDictionary(EntityManager entitymanager, string[] terms) {
+        entitymanager.Create<Word>();
+        PreparedOperation insert = entitymanager.Insert<Word>()
+                                                .Columns(w => w.LanguageId, w => w.Text, w => w.Class, w => w.Flags)
+                                                .Prepare();
+        foreach (string text in terms.Concat(Enumerable.Range(0, 10).Select(i => $"word{i}")))
+            await insert.ExecuteAsync(1L, text, 0, 0);
     }
 }

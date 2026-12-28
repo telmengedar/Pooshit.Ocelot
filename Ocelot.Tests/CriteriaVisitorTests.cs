@@ -276,6 +276,39 @@ public class CriteriaVisitorTests {
         Assert.That(operation.CommandText, Is.EqualTo("[integer] IN( @1 , @2 )"));
     }
 
+    static string RenderForPostgres(Expression<Func<ValueModel, bool>> predicate) {
+        IDBInfo dbInfo = new PostgreInfo();
+        OperationPreparator preparator = new();
+        new CriteriaVisitor(EntityDescriptor.Create, preparator, dbInfo, true).Visit(predicate);
+
+        Mock<IDBClient> client = new();
+        client.SetupGet(s => s.DBInfo).Returns(dbInfo);
+        return preparator.GetOperation(client.Object, false).CommandText;
+    }
+
+    [Test, Parallelizable]
+    public void Visit_SeveralValuesInlineArrayOnPostgres_RendersValueList() {
+        string command = RenderForPostgres(m => new[] { 2, 3 }.Contains(m.Integer));
+
+        Assert.That(command, Is.EqualTo("( \"integer\" ) IN( @1 , @2 )"));
+    }
+
+    [Test, Parallelizable]
+    public void Visit_SingleElementInlineArrayOnPostgres_RendersAny() {
+        Assert.That(RenderForPostgres(m => new[] { 2 }.Contains(m.Integer)), Is.EqualTo("\"integer\" = ANY( @1 )"));
+        Assert.That(RenderForPostgres(m => m.Integer.In(new object[] { 2 })), Is.EqualTo("\"integer\" = ANY( @1 )"));
+        Assert.That(RenderForPostgres(m => new int?[] { null }.Contains(m.Integer)), Is.EqualTo("\"integer\" = ANY( NULL )"));
+        Assert.That(RenderForPostgres(m => new[] { DBParameter<int>.Value }.Contains(m.Integer)), Is.EqualTo("\"integer\" = ANY( @1 )"));
+        Assert.That(RenderForPostgres(m => new[] { DB.Column("t", "integers").Type<int>() }.Contains(m.Integer)), Is.EqualTo("\"integer\" = ANY( t.\"integers\" )"));
+    }
+
+    [Test, Parallelizable]
+    public void Visit_EmptyInlineArrayOnPostgres_RendersAny() {
+        string command = RenderForPostgres(m => new int[] { }.Contains(m.Integer));
+
+        Assert.That(command, Is.EqualTo("\"integer\" = ANY( )"));
+    }
+
     [Test, Parallelizable]
     public void TestContainsWithEnumArrayRendersInOnSqlite() {
         OperationPreparator preparator = new();
