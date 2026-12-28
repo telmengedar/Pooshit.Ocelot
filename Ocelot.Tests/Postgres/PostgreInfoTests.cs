@@ -3,11 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Threading.Tasks;
 using Moq;
+using Npgsql;
+using NpgsqlTypes;
 using NUnit.Framework;
 using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Clients.Tables;
+using Pooshit.Ocelot.CustomTypes;
 using Pooshit.Ocelot.Entities.Descriptors;
 using Pooshit.Ocelot.Entities.Operations;
 using Pooshit.Ocelot.Entities.Operations.Expressions;
@@ -26,6 +30,21 @@ namespace Pooshit.Ocelot.Tests.Postgres;
 
 [TestFixture, Parallelizable]
 public class PostgreInfoTests {
+
+    [Test, Parallelizable]
+    public void CreateParameter_BigIntegerRangeBeyondDecimal_KeepsBounds() {
+        PostgreInfo info = new();
+        using NpgsqlCommand command = new();
+        BigInteger lower = BigInteger.Parse("123456789012345678901234567890123456789");
+
+        info.CreateParameter(command, new Range<BigInteger>(lower, lower + 10) { UpperInclusive = false });
+
+        NpgsqlRange<BigInteger> value = (NpgsqlRange<BigInteger>)command.Parameters[0].Value!;
+        Assert.That(value.LowerBound, Is.EqualTo(lower));
+        Assert.That(value.UpperBound, Is.EqualTo(lower + 10));
+        Assert.That(value.LowerBoundIsInclusive, Is.True);
+        Assert.That(value.UpperBoundIsInclusive, Is.False);
+    }
 
     [Test, Parallelizable]
     public void GetView() {

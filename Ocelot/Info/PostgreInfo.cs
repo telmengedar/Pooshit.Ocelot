@@ -55,6 +55,9 @@ public class PostgreInfo : DBInfo {
     readonly PropertyInfo upperDecimal;
     readonly PropertyInfo lowerInclusiveDecimal;
     readonly PropertyInfo upperInclusiveDecimal;
+    readonly PropertyInfo lowerInfiniteDecimal;
+    readonly PropertyInfo upperInfiniteDecimal;
+    readonly PropertyInfo emptyDecimal;
 
     readonly PropertyInfo lowerInt;
     readonly PropertyInfo upperInt;
@@ -86,6 +89,9 @@ public class PostgreInfo : DBInfo {
         upperDecimal = decimalRangeType.GetProperty("UpperBound");
         lowerInclusiveDecimal = decimalRangeType.GetProperty("LowerBoundIsInclusive");
         upperInclusiveDecimal = decimalRangeType.GetProperty("UpperBoundIsInclusive");
+        lowerInfiniteDecimal = decimalRangeType.GetProperty("LowerBoundInfinite");
+        upperInfiniteDecimal = decimalRangeType.GetProperty("UpperBoundInfinite");
+        emptyDecimal = decimalRangeType.GetProperty("IsEmpty");
 
         lowerInt = intRangeType.GetProperty("LowerBound");
         upperInt = intRangeType.GetProperty("UpperBound");
@@ -881,7 +887,7 @@ public class PostgreInfo : DBInfo {
         else if (parameterValue == null || parameterValue == DBNull.Value)
             parameter.Value = DBNull.Value;
         else if (parameterValue is Range<BigInteger> numericRange)
-            parameter.Value = Activator.CreateInstance(bigIntRangeType, (decimal)numericRange.Lower, numericRange.LowerInclusive, (decimal)numericRange.Upper, numericRange.UpperInclusive);
+            parameter.Value = Activator.CreateInstance(bigIntRangeType, numericRange.Lower, numericRange.LowerInclusive, numericRange.Upper, numericRange.UpperInclusive);
         else if(parameterValue is Range<int> intRange)
             parameter.Value = Activator.CreateInstance(intRangeType, intRange.Lower, intRange.LowerInclusive, intRange.Upper, intRange.UpperInclusive);
         else if(parameterValue is Range<long> longRange)
@@ -907,8 +913,16 @@ public class PostgreInfo : DBInfo {
 
     /// <inheritdoc />
     public override void CreateInFragment(Expression lhs, Expression rhs, IOperationPreparator preparator, Func<Expression, Expression> visitor) {
-        visitor(lhs);
-        preparator.AppendText("= ANY(");
+        if (rhs is NewArrayExpression { NodeType: ExpressionType.NewArrayInit, Expressions.Count: > 1 }) {
+            preparator.AppendText("(");
+            visitor(lhs);
+            preparator.AppendText(") IN(");
+        }
+        else {
+            visitor(lhs);
+            preparator.AppendText("= ANY(");
+        }
+
         visitor(rhs);
         preparator.AppendText(")");
     }
@@ -976,18 +990,22 @@ public class PostgreInfo : DBInfo {
     /// <inheritdoc />
     public override bool PreparationSupported => false;
 
+    Range<BigInteger> ToBigIntegerRange(object value) {
+        if ((bool)emptyDecimal.GetValue(value) || (bool)lowerInfiniteDecimal.GetValue(value) || (bool)upperInfiniteDecimal.GetValue(value))
+            return null;
+
+        return new((BigInteger)lowerDecimal.GetValue(value), (BigInteger)upperDecimal.GetValue(value)) {
+            LowerInclusive = (bool)lowerInclusiveDecimal.GetValue(value),
+            UpperInclusive = (bool)upperInclusiveDecimal.GetValue(value)
+        };
+    }
+
     /// <inheritdoc />
     public override object ValueFromReader(Reader reader, int ordinal, Type type) {
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Range<>)) {
             object value;
-            if (type == typeof(Range<BigInteger>)) {
-                value = reader.GetValue(ordinal, decimalRangeType);
-                return new Range<BigInteger>(new((decimal)lowerDecimal.GetValue(value)),
-                                             new((decimal)upperDecimal.GetValue(value))) {
-                                                                                             LowerInclusive = (bool)lowerInclusiveDecimal.GetValue(value),
-                                                                                             UpperInclusive = (bool)upperInclusiveDecimal.GetValue(value)
-                                                                                         };
-            }
+            if (type == typeof(Range<BigInteger>))
+                return ToBigIntegerRange(reader.GetValue(ordinal, decimalRangeType));
 
             if (type == typeof(Range<int>)) {
                 value = reader.GetValue(ordinal);
@@ -1023,14 +1041,8 @@ public class PostgreInfo : DBInfo {
     public override async Task<object> ValueFromReaderAsync(Reader reader, int ordinal, Type type) {
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Range<>)) {
             object value;
-            if (type == typeof(Range<BigInteger>)) {
-                value = reader.GetValue(ordinal, decimalRangeType);
-                return new Range<BigInteger>(new((decimal)lowerDecimal.GetValue(value)),
-                                             new((decimal)upperDecimal.GetValue(value))) {
-                                                                                             LowerInclusive = (bool)lowerInclusiveDecimal.GetValue(value),
-                                                                                             UpperInclusive = (bool)upperInclusiveDecimal.GetValue(value)
-                                                                                         };
-            }
+            if (type == typeof(Range<BigInteger>))
+                return ToBigIntegerRange(reader.GetValue(ordinal, decimalRangeType));
 
             if (type == typeof(Range<int>)) {
                 value = reader.GetValue(ordinal);

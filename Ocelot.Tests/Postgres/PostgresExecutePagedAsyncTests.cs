@@ -2,12 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Npgsql;
 using NUnit.Framework;
 using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Entities;
 using Pooshit.Ocelot.Entities.Operations.Prepared;
-using Pooshit.Ocelot.Info;
+using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Models;
 using Pooshit.Ocelot.Tokens;
 
@@ -18,25 +17,22 @@ namespace Pooshit.Ocelot.Tests.Postgres;
 /// Gated on the POSTGRES_CONNECTION environment variable — skips with Assert.Inconclusive when missing.
 /// These tests exercise the multi-connection live-streaming path that the SQLite tests cannot cover.
 /// </summary>
-[TestFixture]
+[TestFixture, FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
 public class PostgresExecutePagedAsyncTests {
 
+    PostgresTestDatabase database;
     IEntityManager em;
-
-    static IEntityManager CreateEntityManager() {
-        string connString = Environment.GetEnvironmentVariable("POSTGRES_CONNECTION");
-        if (string.IsNullOrEmpty(connString))
-            Assert.Inconclusive("POSTGRES_CONNECTION not set — Postgres tests skipped");
-        IDBClient client = ClientFactory.Create(() => new NpgsqlConnection(connString), new PostgreInfo(), true);
-        return new EntityManager(client);
-    }
 
     [SetUp]
     public void SetUp() {
-        em = CreateEntityManager();
+        database = new();
+        em = new EntityManager(database.CreateClient());
         em.UpdateSchema<ValueModel>();
-        // Delete all rows so each test starts clean (Postgres uses a shared schema)
-        em.Delete<ValueModel>().Execute();
+    }
+
+    [TearDown]
+    public void TearDown() {
+        database?.Dispose();
     }
 
     static async Task InsertRows(IEntityManager em, int count) {
