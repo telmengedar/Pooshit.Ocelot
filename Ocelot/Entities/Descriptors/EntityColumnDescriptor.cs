@@ -26,6 +26,7 @@ namespace Pooshit.Ocelot.Entities.Descriptors
                 Type = Enum.GetUnderlyingType(property.PropertyType).Name.ToLower();
             else Type = !(property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(Nullable<>)) ? property.PropertyType.Name.ToLower() : property.PropertyType.GetGenericArguments()[0].Name.ToLower();
             Length = SizeAttribute.GetLength(property);
+            PropertyType = property.PropertyType;
             Property = property;
         }
 

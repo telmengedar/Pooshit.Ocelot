@@ -457,8 +457,37 @@ public class PostgreInfo : DBInfo {
     /// <inheritdoc />
     public override bool IsColumnUnchanged(ColumnDescriptor existing, ColumnDescriptor target, string targetType) {
         bool typeUnchanged = IsTypeEqual(existing.Type, targetType)
-                             || existing.Type == "bigint" && target is EntityColumnDescriptor entitycolumn && IsWideEnum(Nullable.GetUnderlyingType(entitycolumn.Property.PropertyType) ?? entitycolumn.Property.PropertyType);
+                             || KeepsWiderColumn(existing.Type, targetType, target.PropertyType);
         return typeUnchanged && (existing.AutoIncrement || !target.AutoIncrement);
+    }
+
+    bool KeepsWiderColumn(string existingType, string targetType, Type propertyType) {
+        if (propertyType == null)
+            return false;
+
+        string mappedType = GetDBType(propertyType);
+        int mappedRank = IntegerRank(mappedType);
+        return GetDBType(targetType) == mappedType
+               && RequiredRank(Type.GetTypeCode(Nullable.GetUnderlyingType(propertyType) ?? propertyType)) > mappedRank
+               && IntegerRank(GetDBType(existingType)) > mappedRank;
+    }
+
+    static int IntegerRank(string dbType) {
+        return dbType switch {
+            "int2" => 1,
+            "int4" => 2,
+            "int8" => 3,
+            _ => 0
+        };
+    }
+
+    static int RequiredRank(TypeCode propertyType) {
+        return propertyType switch {
+            TypeCode.UInt16 or TypeCode.Char => 2,
+            TypeCode.UInt32 or TypeCode.Int64 => 3,
+            TypeCode.UInt64 => 4,
+            _ => 0
+        };
     }
 
     /// <inheritdoc />
