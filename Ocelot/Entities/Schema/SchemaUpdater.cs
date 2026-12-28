@@ -139,7 +139,7 @@ namespace Pooshit.Ocelot.Entities.Schema {
                 if(!currentschema.Indices.Equals(descriptor.Indices))
                     UpdateIndices(client, currentschema, descriptor, transaction);
                 if(!currentschema.Uniques.Equals(descriptor.Uniques))
-                    UpdateUniques(client, currentschema, descriptor, transaction);
+                    UpdateUniques(client, currentschema, descriptor, missing, transaction);
 
                 transaction?.Commit();
             }
@@ -186,9 +186,10 @@ namespace Pooshit.Ocelot.Entities.Schema {
             transaction?.Commit();
         }
 
-        void UpdateUniques(IDBClient client, TableDescriptor oldschema, EntityDescriptor newschema, Transaction transaction) {
+        void UpdateUniques(IDBClient client, TableDescriptor oldschema, EntityDescriptor newschema, IReadOnlyCollection<EntityColumnDescriptor> addedColumns, Transaction transaction) {
             //List<UniqueDescriptor> obsolete = new List<UniqueDescriptor>(oldschema.Uniques.Except(newschema.Uniques));
-            List<UniqueDescriptor> missing = new(newschema.Uniques.Except(oldschema.Uniques));
+            List<UniqueDescriptor> missing = new(newschema.Uniques.Except(oldschema.Uniques)
+                                                          .Where(u => u.Columns.Length > 1 || !addedColumns.Any(c => c.IsUnique && c.Name == u.Columns[0])));
 
             //foreach (UniqueDescriptor drop in obsolete)
             //client.NonQuery(transaction, $"ALTER TABLE {newschema.TableName} DROP UNIQUE ({string.Join(",", drop.Columns.Select(c => client.DBInfo.MaskColumn(c)))});");
