@@ -55,12 +55,8 @@ public class FieldMapper<TModel> : IFieldMapper<TModel> {
     /// <inheritdoc />
     public FieldMapping<TModel> this[string name] {
         get {
-            if (fieldLookup.TryGetValue(name, out FieldMapping<TModel> field))
+            if (fieldLookup.TryGetValue(name, out FieldMapping<TModel> field) || fieldLookup.TryGetValue(name.ToLower(), out field))
                 return field;
-            if (fieldLookup.TryGetValue(name.ToLower(), out field)) {
-                fieldLookup[name] = field;
-                return field;
-            }
             throw new UnknownFieldException(name, fieldLookup.Keys.ToArray());
         }
     }

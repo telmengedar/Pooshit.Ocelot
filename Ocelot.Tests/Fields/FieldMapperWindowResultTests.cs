@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Entities;
+using Pooshit.Ocelot.Entities.Operations;
 using Pooshit.Ocelot.Entities.Operations.Prepared;
 using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Tests.Data;
@@ -176,6 +178,49 @@ public class FieldMapperWindowResultTests {
         await foreach (ValueModel item in result.Items)
             items.Add(item);
         Assert.AreEqual(3, items.Count, "Items should contain only the page (limit=3)");
+    }
+
+    [Test, Parallelizable]
+    public async Task WindowedFromOperation_AfterLookupInOtherCasing_ReturnsStoredValues() {
+        IEntityManager em = CreateEntityManager();
+        em.UpdateSchema<ValueModel>();
+        await InsertRows(em, 5);
+
+        FieldMapper<ValueModel> mapper = CreateValueMapper();
+        _ = mapper["INTEGER"];
+        WindowResult<ValueModel, long> result = await mapper.WindowedFromOperation<long>(
+            em.Load<ValueModel>(mapper.DbFields.ToArray()).OrderBy(new OrderByCriteria(DB.Property<ValueModel>(v => v.Integer))),
+            DB.CountOver());
+
+        List<ValueModel> items = [];
+        await foreach (ValueModel item in result.Items)
+            items.Add(item);
+
+        Assert.That(await result.WindowValue, Is.EqualTo(5L));
+        Assert.That(items.Select(i => i.Integer), Is.EqualTo(new[] { 0, 1, 2, 3, 4 }));
+        Assert.That(items.Select(i => i.String), Is.EqualTo(new[] { "item-0", "item-1", "item-2", "item-3", "item-4" }));
+    }
+
+    [Test, Parallelizable]
+    public async Task PagedFromOperation_AfterLookupInOtherCasing_ReturnsStoredValues() {
+        IEntityManager em = CreateEntityManager();
+        em.UpdateSchema<ValueModel>();
+        await InsertRows(em, 10);
+
+        FieldMapper<ValueModel> mapper = CreateValueMapper();
+        _ = mapper["INTEGER"];
+        WindowResult<ValueModel, long> result = await mapper.PagedFromOperation(
+            em.Load<ValueModel>(mapper.DbFields.ToArray()).OrderBy(new OrderByCriteria(DB.Property<ValueModel>(v => v.Integer))),
+            limit: 3,
+            offset: 2);
+
+        List<ValueModel> items = [];
+        await foreach (ValueModel item in result.Items)
+            items.Add(item);
+
+        Assert.That(await result.WindowValue, Is.EqualTo(10L));
+        Assert.That(items.Select(i => i.Integer), Is.EqualTo(new[] { 2, 3, 4 }));
+        Assert.That(items.Select(i => i.String), Is.EqualTo(new[] { "item-2", "item-3", "item-4" }));
     }
 
     // -------------------------------------------------------------------------
