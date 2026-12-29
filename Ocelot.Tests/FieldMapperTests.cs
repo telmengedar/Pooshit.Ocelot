@@ -131,14 +131,56 @@ public class FieldMapperTests {
     }
 
     [Test, Parallelizable]
-    public void TestKnownFieldName_CaseInsensitiveMatch_ForwardCached() {
+    public void Indexer_NameInOtherCasing_ReturnsSameMapping() {
         FieldMapping<ValueModel, int> intMapping = new("integer", DB.Property<ValueModel>(v => v.Integer), (model, i) => model.Integer = i);
         FieldMapper<ValueModel> mapper = new(intMapping);
 
         FieldMapping<ValueModel> firstLookup = mapper["Integer"];
         FieldMapping<ValueModel> secondLookup = mapper["Integer"];
 
-        Assert.AreSame(intMapping, firstLookup);
-        Assert.AreSame(firstLookup, secondLookup);
+        Assert.That(firstLookup, Is.SameAs(intMapping));
+        Assert.That(secondLookup, Is.SameAs(intMapping));
+    }
+
+    [Test, Parallelizable]
+    public void Indexer_MixedCaseNameInDeclaredCasing_ReturnsMapping() {
+        FieldMapping<ValueModel, int> intMapping = new("camelCase", DB.Property<ValueModel>(v => v.Integer), (model, i) => model.Integer = i);
+        FieldMapper<ValueModel> mapper = new(intMapping);
+
+        Assert.That(mapper["camelCase"], Is.SameAs(intMapping));
+    }
+
+    [Test, Parallelizable]
+    public void FieldNames_AfterLookupInOtherCasing_StaysUnchanged() {
+        FieldMapper<ValueModel> mapper = new(
+            new FieldMapping<ValueModel, int>("integer", DB.Property<ValueModel>(v => v.Integer), (model, i) => model.Integer = i),
+            new FieldMapping<ValueModel, string>("string", DB.Property<ValueModel>(v => v.String), (model, i) => model.String = i)
+        );
+
+        _ = mapper["INTEGER"];
+        IDBField[] fields = mapper.DbFieldsFromNames("String").ToArray();
+
+        Assert.That(fields, Has.Length.EqualTo(1));
+        Assert.That(mapper.FieldNames, Is.EqualTo(new[] { "integer", "string" }));
+    }
+
+    [Test, Parallelizable]
+    public async Task EntityFromTable_NamesInOtherCasing_FillsMappedProperties() {
+        IEntityManager entityManager = TestData.CreateEntityManager();
+        entityManager.UpdateSchema<ValueModel>();
+        FieldMapper<ValueModel> mapper = new(
+            new FieldMapping<ValueModel, int>("integer", DB.Property<ValueModel>(v => v.Integer), (model, i) => model.Integer = i),
+            new FieldMapping<ValueModel, string>("string", DB.Property<ValueModel>(v => v.String), (model, i) => model.String = i)
+        );
+        await entityManager.Insert<ValueModel>()
+                           .Columns(v => v.Integer, v => v.String)
+                           .ExecuteAsync(7, "seven");
+
+        DataTable table = await entityManager.Load<ValueModel>(mapper.DbFieldsFromNames("STRING", "Integer").ToArray())
+                                             .ExecuteAsync();
+        ValueModel model = mapper.EntityFromTable(table, "STRING", "Integer");
+
+        Assert.That(model.String, Is.EqualTo("seven"));
+        Assert.That(model.Integer, Is.EqualTo(7));
     }
 }
