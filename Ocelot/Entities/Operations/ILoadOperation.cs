@@ -328,14 +328,14 @@ public interface ILoadOperation : IDatabaseOperation {
 	ILoadOperation Distinct();
 
 	/// <summary>
-	/// specifies criterias for the operation
+	/// adds criterias for the operation, combined with earlier ones by AND
 	/// </summary>
 	/// <param name="criterias"></param>
 	/// <returns>this operation for fluent behavior</returns>
 	ILoadOperation Where(Expression<Func<bool>> criterias);
 
 	/// <summary>
-	/// specifies having criterias for the operation
+	/// adds having criterias for the operation, combined with earlier ones by AND
 	/// </summary>
 	/// <param name="criterias"></param>
 	/// <returns>this operation for fluent behavior</returns>

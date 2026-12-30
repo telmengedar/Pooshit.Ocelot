@@ -128,11 +128,11 @@ namespace Pooshit.Ocelot.Entities.Operations {
         }
 
         /// <summary>
-        /// specifies criterias for the operation
+        /// adds criterias for the operation, combined with earlier ones by AND
         /// </summary>
         /// <param name="criterias">criterias of entities to delete</param>
         public DeleteOperation<T> Where(Expression<Func<T, bool>> criterias) {
-            Criterias = criterias;
+            Criterias = ConjunctionExpression.Combine(Criterias, criterias);
             return this;
         }
     }

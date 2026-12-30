@@ -52,7 +52,8 @@ public class CommonTableExpressionTests {
     [Test, Parallelizable]
     public void Prepare_RepeatedReferences_RendersAndBindsBodyOncePerStatement() {
         IEntityManager em = CreateRows();
-        LoadOperation<ValueModel> body = em.Load<ValueModel>(v => v.Integer).Where(v => v.String == "row-3");
+        string wanted = "row-3";
+        LoadOperation<ValueModel> body = em.Load<ValueModel>(v => v.Integer).Where(v => v.String == wanted);
         CommonTableExpression seed = body.AsCte("seed");
         LoadOperation<ValueModel> outer = em.Load<ValueModel>(v => v.Integer).With(seed)
             .Where(v => v.Integer.In(seed) || v.Integer.In(seed)).Union(seed);
@@ -64,7 +65,7 @@ public class CommonTableExpressionTests {
         Assert.That(first.ConstantParameters, Is.EqualTo(new object[] { "row-3" }));
         Assert.That(first.ExecuteSet<int>(), Is.EqualTo(new[] { 3, 3 }));
 
-        body.Where(v => v.String == "row-4");
+        wanted = "row-4";
 
         PreparedLoadOperation<ValueModel> second = outer.Prepare(false);
 
@@ -135,6 +136,28 @@ public class CommonTableExpressionTests {
         CommonTableExpression constant = untypedBody.AsCte("untyped");
 
         Assert.That(em.Load(DB.All).With(constant).From(constant).ExecuteSet<int>(), Is.EqualTo(new[] { 7 }));
+    }
+
+    [Test, Parallelizable]
+    public void AsCte_FilterAddedToBodyAfterwards_ReachesDefinition() {
+        IEntityManager em = CreateRows();
+        LoadOperation<ValueModel> body = em.Load<ValueModel>(v => v.Integer).Where(v => v.Integer > 2);
+        CommonTableExpression seed = body.AsCte("seed");
+
+        body.Where(v => v.Integer < 5);
+
+        Assert.That(em.Load<ValueModel>(v => v.Integer).With(seed).From(seed).ExecuteSet<int>().OrderBy(i => i), Is.EqualTo(new[] { 3, 4 }));
+    }
+
+    [Test, Parallelizable]
+    public void AsCte_FilterAddedToUntypedBodyAfterwards_ReachesDefinition() {
+        IEntityManager em = CreateRows();
+        ILoadOperation body = em.Load(DB.Constant(7));
+        CommonTableExpression seed = body.AsCte("seed");
+
+        body.Where(() => DB.Constant(1).Int32 == 2);
+
+        Assert.That(em.Load(DB.All).With(seed).From(seed).ExecuteSet<int>(), Is.Empty);
     }
 
     [TestCase(null), TestCase(""), TestCase("a.b"), TestCase("bad; DROP TABLE value"), TestCase("bad name"), Parallelizable]

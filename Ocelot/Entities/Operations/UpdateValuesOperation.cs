@@ -39,12 +39,12 @@ namespace Pooshit.Ocelot.Entities.Operations {
         }
 
         /// <summary>
-        /// sets the criterias for the update
+        /// adds criterias for the update, combined with earlier ones by AND
         /// </summary>
         /// <param name="criterias"></param>
         /// <returns></returns>
         public UpdateValuesOperation<T> Where(Expression<Func<T, bool>> criterias) {
-            Criterias = criterias;
+            Criterias = ConjunctionExpression.Combine(Criterias, criterias);
             return this;
         }
 
