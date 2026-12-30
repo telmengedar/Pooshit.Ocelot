@@ -51,6 +51,12 @@ public class Entity {
 
 There is no need for the property ID, but since most use cases have one it is included here as well.
 
+### Type names
+
+A column read as **System.Type** (entity property or type argument) is only used to find a type, never to build one, and an assembly which is not loaded is not loaded just because the text names it. A loaded assembly which forwards the named type to another assembly (`System.Net.Mail.MailMessage, netstandard`) does load that other assembly.
+
+Accepted are plain names (`System.Int32`, `My.Namespace.Outer+Inner`), found in the core library or in Pooshit.Ocelot, and names with the simple name of an assembly which is already loaded (`My.Type, My.Assembly`; version, culture and key token are ignored). A name without a matching type and an empty string read as null. Array, generic, pointer, by-ref and escaped type names and names of assemblies which are not loaded throw **FormatException**.
+
 ## Attributes
 
 There are several attributes to specify how your entity is created.

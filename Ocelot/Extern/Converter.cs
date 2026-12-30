@@ -4,9 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
-#if WINDOWS_UWP
 using System.Reflection;
-#endif
 
 namespace Pooshit.Ocelot.Extern;
 
@@ -27,7 +25,7 @@ internal static class Converter {
         specificconverters[new(typeof(long), typeof(TimeSpan))] = o => TimeSpan.FromTicks((long)o);
         specificconverters[new(typeof(TimeSpan), typeof(long))] = v => ((TimeSpan)v).Ticks;
         specificconverters[new(typeof(TimeSpan), typeof(int))] = v => (int)((TimeSpan)v).Ticks;
-        specificconverters[new(typeof(string), typeof(Type))] = o => Type.GetType((string)o);
+        specificconverters[new(typeof(string), typeof(Type))] = o => FindType((string)o);
         specificconverters[new(typeof(long), typeof(DateTime))] = v => new DateTime((long)v);
         specificconverters[new(typeof(DateTime), typeof(long))] = v => ((DateTime)v).Ticks;
         specificconverters[new(typeof(Version), typeof(string))] = o => o.ToString();
@@ -72,6 +70,26 @@ internal static class Converter {
         specificconverters[new(typeof(BigInteger), typeof(double))] = v => (double)(BigInteger)v;
         specificconverters[new(typeof(BigInteger), typeof(decimal))] = v => (decimal)(BigInteger)v;
         specificconverters[new(typeof(BigInteger), typeof(byte[]))] = v => ((BigInteger)v).ToByteArray();
+    }
+
+    static Type FindType(string text) {
+        if (text.IndexOfAny(new[] { '[', ']', '*', '&', '\\' }) >= 0)
+            throw new FormatException("Array, generic, pointer, by-ref and escaped type names are not supported");
+
+        string[] parts = text.Split(new[] { ',' }, 3);
+        if (parts[0].Length == 0)
+            return null;
+
+        if (parts.Length == 1)
+            return typeof(object).Assembly.GetType(parts[0]) ?? typeof(Converter).Assembly.GetType(parts[0]);
+
+        string assemblyname = parts[1].Trim();
+        Assembly assembly = AppDomain.CurrentDomain.GetAssemblies()
+                                     .FirstOrDefault(a => string.Equals(a.GetName().Name, assemblyname, StringComparison.OrdinalIgnoreCase));
+        if (assembly == null)
+            throw new FormatException("Types of assemblies which are not loaded are not supported");
+
+        return assembly.GetType(parts[0]);
     }
 
     /// <summary>
