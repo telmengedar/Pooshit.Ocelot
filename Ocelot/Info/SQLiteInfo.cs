@@ -21,6 +21,7 @@ using Pooshit.Ocelot.Models;
 using Pooshit.Ocelot.Schemas;
 using Pooshit.Ocelot.Statements;
 using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Operations;
 using Pooshit.Ocelot.Tokens.Values;
 using Converter = Pooshit.Ocelot.Extern.Converter;
 using SchemaType = Pooshit.Ocelot.Schemas.SchemaType;
@@ -137,61 +138,70 @@ public class SQLiteInfo : DBInfo {
         return null;
     }
 
+    void AppendDividend(IDBField field, IOperationPreparator preparator, Func<Type, EntityDescriptor> descriptorgetter, string tablealias) {
+        bool parenthesis = field is OperationToken or PropertyToken or ExpressionToken or EntityField or ConstantValue { Value: Expression };
+        if(parenthesis)
+            preparator.AppendText("(");
+        Append(field, preparator, descriptorgetter, tablealias);
+        if(parenthesis)
+            preparator.AppendText(")");
+    }
+
     void AppendCast(CastToken cast, IOperationPreparator preparator, Func<Type, EntityDescriptor> descriptorgetter, string tablealias) {
         switch (cast.Type) {
             case CastType.Date:
                 preparator.AppendText("date(strftime('%Y-%m-%d',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch'))");
                 break;
             case CastType.DateTime:
                 preparator.AppendText("datetime(strftime('%Y-%m-%d %H:%M:%S',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch'))");
                 break;
             case CastType.Year:
                 preparator.AppendText("strftime('%Y',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.Month:
                 preparator.AppendText("strftime('%m',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.DayOfMonth:
                 preparator.AppendText("strftime('%d',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.Hour:
                 preparator.AppendText("strftime('%H',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.Minute:
                 preparator.AppendText("strftime('%M',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.Second:
                 preparator.AppendText("strftime('%S',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.DayOfYear:
                 preparator.AppendText("strftime('%j',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.DayOfWeek:
                 preparator.AppendText("strftime('%w',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.WeekOfYear:
                 preparator.AppendText("strftime('%W',");
-                Append(cast.Field, preparator, descriptorgetter, tablealias);
+                AppendDividend(cast.Field, preparator, descriptorgetter, tablealias);
                 preparator.AppendText("/10000000 - 62135596800, 'unixepoch')");
                 break;
             case CastType.Integer:

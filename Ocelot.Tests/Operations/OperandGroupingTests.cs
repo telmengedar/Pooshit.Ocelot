@@ -4,9 +4,11 @@ using System.Linq;
 using System.Linq.Expressions;
 using NUnit.Framework;
 using Pooshit.Ocelot.Entities;
+using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
 using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Operations;
 using Pooshit.Ocelot.Tokens.Values;
 
 namespace Pooshit.Ocelot.Tests.Operations;
@@ -31,6 +33,15 @@ public class OperandGroupingTests {
 
     static IEnumerable<TestCaseData> SqliteCasts {
         get {
+            IDBField dayOfProperty = DB.Cast(DB.Property<Operands>(x => x.A * 864000000000L + 630822816000000000L), CastType.DayOfMonth);
+            IDBField dayOfOperation = DB.Cast(new OperationToken(new OperationToken(DB.Column("a"), Operand.Multiply, DB.Constant(864000000000L)),
+                                                                 Operand.Add,
+                                                                 DB.Constant(630822816000000000L)), CastType.DayOfMonth);
+
+            yield return Case("DayOfMonthOfPropertyToken", r => dayOfProperty.String == "03",
+                r => new DateTime(r.A * 864000000000L + 630822816000000000L).ToString("dd") == "03");
+            yield return Case("DayOfMonthOfOperationToken", r => dayOfOperation.String == "03",
+                r => new DateTime(r.A * 864000000000L + 630822816000000000L).ToString("dd") == "03");
             yield return Case("TicksRightDifference", r => r.A - DB.Cast(r.B - 1, CastType.Ticks).Int64 == -3, r => r.A - (r.B - 1) == -3);
             yield return Case("DayOfMonthOfSum", r => DB.Cast(r.A * 864000000000L + 630822816000000000L, CastType.DayOfMonth).String == "03",
                 r => new DateTime(r.A * 864000000000L + 630822816000000000L).ToString("dd") == "03");
@@ -55,8 +66,9 @@ public class OperandGroupingTests {
     }
 
     [TestCaseSource(typeof(SetterGroupingCases), nameof(SetterGroupingCases.Shared))]
+    [TestCaseSource(typeof(SetterGroupingCases), nameof(SetterGroupingCases.Chained))]
     [Parallelizable]
-    public void Set_RootAssignmentOnSqlite_AssignsCSharpValue(Expression<Func<Operands, bool>> setter, Func<Operands, object> column, Func<Operands, object> value) {
+    public void Set_AssignmentOnSqlite_AssignsCSharpValue(Expression<Func<Operands, bool>> setter, Func<Operands, object> column, Func<Operands, object> value) {
         IEntityManager entitymanager = TestData.CreateEntityManager();
         object[] expected = OperandGroupingCases.Store(entitymanager).OrderBy(r => r.Id).Select(value).ToArray();
 

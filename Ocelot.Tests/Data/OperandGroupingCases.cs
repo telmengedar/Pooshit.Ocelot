@@ -10,6 +10,7 @@ using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Tests.Entities;
 using Pooshit.Ocelot.Tokens;
 using Pooshit.Ocelot.Tokens.Expressions;
+using Pooshit.Ocelot.Tokens.Operations;
 
 namespace Pooshit.Ocelot.Tests.Data;
 
@@ -117,6 +118,10 @@ public static class OperandGroupingCases {
             ISqlToken either = DB.Predicate<Operands>(x => x.A == 2 || x.B == 1);
             ISqlToken difference = DB.Property<Operands>(x => x.B - x.C);
             EntityField sum = EntityField.Create<Operands>(x => x.B + x.C);
+            ISqlToken eitherOperation = new OperationToken(DB.Predicate<Operands>(x => x.A == 2), Operand.OrElse, DB.Predicate<Operands>(x => x.B == 1));
+            ISqlToken sumOperation = new OperationToken(DB.Column("b"), Operand.Add, DB.Column("c"));
+            ISqlToken subtraction = new OperationToken(DB.Column("a"), Operand.Subtract, DB.Property<Operands>(x => x.B - x.C));
+            ISqlToken constant = DB.Constant((Expression<Func<Operands, int>>)(x => x.B - x.C));
 
             yield return Case("ConstantRightDifference", r => r.A - Xpr.Constant(r.B - 1).Int32 == -3, r => r.A - (r.B - 1) == -3);
             yield return Case("PredicateTokenUnderAnd", r => r.Flag && DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool, r => r.Flag && (r.A == 2 || r.B == 1));
@@ -127,6 +132,13 @@ public static class OperandGroupingCases {
             yield return Case("PropertyTokenRightDifference", r => r.A - DB.Property<Operands>(x => x.B - x.C).Int32 == 1, r => r.A - (r.B - r.C) == 1);
             yield return Case("CapturedPropertyUnderProduct", r => r.A * difference.Int32 == 14, r => r.A * (r.B - r.C) == 14);
             yield return Case("CapturedEntityFieldRightSum", r => r.A - sum.Int32 == 0, r => r.A - (r.B + r.C) == 0);
+            yield return Case("CapturedOperationUnderAnd", r => r.Flag && eitherOperation.Bool, r => r.Flag && (r.A == 2 || r.B == 1));
+            yield return Case("CapturedOperationUnderNot", r => !eitherOperation.Bool, r => !(r.A == 2 || r.B == 1));
+            yield return Case("CapturedOperationUnderProduct", r => r.A * sumOperation.Int32 == 14, r => r.A * (r.B + r.C) == 14);
+            yield return Case("CapturedOperationRightSum", r => r.A - sumOperation.Int32 == 0, r => r.A - (r.B + r.C) == 0);
+            yield return Case("PropertyTokenInsideOperation", r => subtraction.Int32 == 1, r => r.A - (r.B - r.C) == 1);
+            yield return Case("ConstantExpressionRightDifference", r => r.A - constant.Int32 == 1, r => r.A - (r.B - r.C) == 1);
+            yield return Case("TypedPropertyRightDifference", r => r.A - difference.Type<int>() == 1, r => r.A - (r.B - r.C) == 1);
         }
     }
 

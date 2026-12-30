@@ -163,6 +163,27 @@ public class OperandGroupingSqlTests {
         Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Does.Contain("( [a] - [b] ) /10000000"));
     }
 
+    [TestCase(CastType.Date)]
+    [TestCase(CastType.DateTime)]
+    [TestCase(CastType.Year)]
+    [TestCase(CastType.Month)]
+    [TestCase(CastType.DayOfMonth)]
+    [TestCase(CastType.Hour)]
+    [TestCase(CastType.Minute)]
+    [TestCase(CastType.Second)]
+    [TestCase(CastType.DayOfYear)]
+    [TestCase(CastType.DayOfWeek)]
+    [TestCase(CastType.WeekOfYear)]
+    [Parallelizable]
+    public void Append_DateCastOfTokenOnSqlite_ParenthesizesToken(CastType type) {
+        OperationPreparator preparator = new();
+        IDBField cast = DB.Cast(DB.Property<Operands>(r => r.A - r.B), type);
+
+        new SQLiteInfo().Append(cast, preparator, EntityDescriptor.Create);
+
+        Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Does.Contain("( [a] - [b] ) /10000000"));
+    }
+
     static string RenderAssignment(IDBInfo dbinfo, Expression<Func<Operands, bool>> setter) {
         OperationPreparator preparator = new();
         CriteriaVisitor.GetAssignmentText(setter, EntityDescriptor.Create, dbinfo, preparator);
@@ -199,6 +220,8 @@ public class OperandGroupingSqlTests {
             yield return Case("NegatedAssignedValue", r => r.Flag == !(r.Flag && r.Other) == r.Flag, "[flag] = NOT ( [flag] AND [other] ) = [flag]");
             yield return Case("NullComparisonValue", r => r.Flag == (r.Name == null) == r.Other, "[flag] = [name] = NULL = [other]");
             yield return Case("RightDifference", r => r.A == r.B - (r.C - 1) == r.Flag, "[a] = [b] - [c] - @1 = [flag]");
+            yield return Case("NegationInsideToken", r => r.A == DB.Property<Operands>(x => -(x.B - x.C)).Int32 == r.Flag, "[a] = - ( [b] - [c] ) = [flag]");
+            yield return Case("ComplementInsideToken", r => r.A == DB.Property<Operands>(x => ~(x.B - x.C)).Int32 == r.Flag, "[a] = ~ ( [b] - [c] ) = [flag]");
             yield return Case("In", r => r.Flag == r.A.In(numbers) == r.Other, "[flag] = [a] IN( @1 , @2 ) = [other]");
             yield return Case("Like", r => r.Flag == r.Name.Like("a%") == r.Other, "[flag] = [name] LIKE @1 = [other]");
             yield return Case("ConvertedAssignment", r => r.Flag == r.Other == r.Maybe, "[flag] = [other] = [maybe]");

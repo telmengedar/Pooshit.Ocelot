@@ -48,8 +48,9 @@ public class PostgresOperandGroupingTests {
     }
 
     [TestCaseSource(typeof(SetterGroupingCases), nameof(SetterGroupingCases.Shared))]
+    [TestCaseSource(typeof(SetterGroupingCases), nameof(SetterGroupingCases.Chained))]
     [Parallelizable]
-    public void Set_RootAssignmentOnPostgres_AssignsCSharpValue(Expression<Func<Operands, bool>> setter, Func<Operands, object> column, Func<Operands, object> value) {
+    public void Set_AssignmentOnPostgres_AssignsCSharpValue(Expression<Func<Operands, bool>> setter, Func<Operands, object> column, Func<Operands, object> value) {
         using PostgresTestDatabase database = new();
         EntityManager entitymanager = new(database.CreateClient());
         object[] expected = OperandGroupingCases.Store(entitymanager).OrderBy(r => r.Id).Select(value).ToArray();
