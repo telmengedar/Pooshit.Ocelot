@@ -115,7 +115,7 @@ public class CriteriaVisitor : ExpressionVisitor {
         EntityColumnDescriptor column = descriptor.GetColumnByProperty(info.Name);
 
         if(aliases.TryGetValue(parameter.Name, out string alias)) {
-            IdentifierGuard.Simple(alias, "alias");
+            IdentifierGuard.Qualified(alias, "alias");
             return string.Format("{1}.{0}", dbInfo.MaskColumn(column.Name), alias);
         }
         return dbInfo.MaskColumn(column.Name);

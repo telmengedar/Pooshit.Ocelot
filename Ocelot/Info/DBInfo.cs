@@ -745,7 +745,10 @@ public abstract class DBInfo : IDBInfo {
         }
         else {
             preparator.AppendText("ON");
-            CriteriaVisitor.GetCriteriaText(join.Criterias, descriptorgetter, this, preparator, outerAlias, join.Alias);
+            string[] aliases = join.Operation == null && join.Criterias is LambdaExpression { Parameters.Count: 1 }
+                ? [join.Alias ?? descriptorgetter(join.Type).TableName]
+                : [outerAlias, join.Alias];
+            CriteriaVisitor.GetCriteriaText(join.Criterias, descriptorgetter, this, preparator, aliases);
         }
     }
 }
