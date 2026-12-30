@@ -114,6 +114,45 @@ public class JoinParameterTests {
         });
     }
 
+    [TestCase("sqlite"), TestCase("postgres"), Parallelizable]
+    public void Where_FirstParameterWithCustomAlias_FiltersLoadedEntity(string engine) {
+        Run(engine, entitymanager => {
+            LoadOperation<Operands> load = entitymanager.Load<Operands>(o => o.A)
+                                                        .Alias("source")
+                                                        .Join<Operands>((l, r) => r.A == l.A + 1, "next")
+                                                        .Where((l, q) => l.A == 2);
+
+            Assert.That(Values(load), Is.EqualTo(new[] { 2 }));
+        });
+    }
+
+    [TestCase("sqlite"), TestCase("postgres"), Parallelizable]
+    public void Having_FirstParameterWithCustomAlias_FiltersLoadedEntity(string engine) {
+        Run(engine, entitymanager => {
+            LoadOperation<Operands> load = entitymanager.Load<Operands>(o => o.A)
+                                                        .Alias("source")
+                                                        .Join<Operands>((l, r) => r.A == l.A + 1, "next")
+                                                        .Having((l, q) => l.A == 2)
+                                                        .GroupBy(DB.Property<Operands>(o => o.A, "source"), DB.Property<Operands>(o => o.A, "next"));
+
+            Assert.That(Values(load), Is.EqualTo(new[] { 2 }));
+        });
+    }
+
+    [TestCase("sqlite"), TestCase("postgres"), Parallelizable]
+    public void Having_CallOnFirstJoinAfterFurtherJoin_FiltersFirstJoin(string engine) {
+        Run(engine, entitymanager => {
+            LoadOperation<Operands, Operands> first = JoinSame(entitymanager);
+            first.Join<Operands>((l, r) => r.A == l.A + 1, "next");
+
+            first.Having((l, q) => q.A == 3)
+                 .GroupBy(DB.Property<Operands>(o => o.A, "t"), DB.Property<Operands>(o => o.A, "same"), DB.Property<Operands>(o => o.A, "next"));
+
+            Assert.That(first.Prepare().CommandText, Does.Contain("next"));
+            Assert.That(Values(first), Is.EqualTo(new[] { 3 }));
+        });
+    }
+
     [TestCase("sqlite"), TestCase("postgres"), TestCase("mysql"), TestCase("mssql"), Parallelizable]
     public void Where_CallsOnBothJoins_RendersEachJoinAlias(string dialect) {
         IDBInfo info = dialect switch { "sqlite" => new SQLiteInfo(), "postgres" => new PostgreInfo(), "mysql" => new MySQLInfo(), _ => new MsSqlInfo() };
