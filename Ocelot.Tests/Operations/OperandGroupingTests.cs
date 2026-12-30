@@ -4,6 +4,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using NUnit.Framework;
 using Pooshit.Ocelot.Entities;
+using Pooshit.Ocelot.Entities.Operations;
 using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
@@ -37,7 +38,13 @@ public class OperandGroupingTests {
             IDBField dayOfOperation = DB.Cast(new OperationToken(new OperationToken(DB.Column("a"), Operand.Multiply, DB.Constant(864000000000L)),
                                                                  Operand.Add,
                                                                  DB.Constant(630822816000000000L)), CastType.DayOfMonth);
+            IDBField dayOfConstant = DB.Cast(DB.Constant((Expression<Func<Operands, long>>)(x => x.A * 864000000000L + 630822816000000000L)), CastType.DayOfMonth);
+            IDBField dayOfEntityField = new CastToken(EntityField.Create<Operands>(x => x.A * 864000000000L + 630822816000000000L), CastType.DayOfMonth);
 
+            yield return Case("DayOfMonthOfConstantExpression", r => dayOfConstant.String == "03",
+                r => new DateTime(r.A * 864000000000L + 630822816000000000L).ToString("dd") == "03");
+            yield return Case("DayOfMonthOfEntityField", r => dayOfEntityField.String == "03",
+                r => new DateTime(r.A * 864000000000L + 630822816000000000L).ToString("dd") == "03");
             yield return Case("DayOfMonthOfPropertyToken", r => dayOfProperty.String == "03",
                 r => new DateTime(r.A * 864000000000L + 630822816000000000L).ToString("dd") == "03");
             yield return Case("DayOfMonthOfOperationToken", r => dayOfOperation.String == "03",

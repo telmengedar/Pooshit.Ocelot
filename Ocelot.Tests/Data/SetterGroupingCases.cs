@@ -33,6 +33,7 @@ public static class SetterGroupingCases {
             ISqlToken either = new OperationToken(DB.Predicate<Operands>(x => x.A == 2), Operand.OrElse, DB.Predicate<Operands>(x => x.B == 1));
 
             yield return Case("NotTokenInsideChain", r => r.Flag == r.Other == DB.Predicate<Operands>(x => !x.Flag).Bool == r.Other, r => r.Flag, r => r.Other == !r.Flag == r.Other);
+            yield return Case("NotTokenAfterInequalityInChain", r => r.Flag == r.Other != DB.Predicate<Operands>(x => !x.Flag).Bool == r.Other, r => r.Flag, r => r.Other != !r.Flag == r.Other);
             yield return Case("NegatedComparisonTokenStartsChain", r => r.Flag == DB.Predicate<Operands>(x => !(x.A == 2)).Bool == r.Other, r => r.Flag, r => !(r.A == 2) == r.Other);
             yield return Case("NegatedComparisonTokenInsideChain", r => r.Flag == r.Other == DB.Predicate<Operands>(x => !(x.A == 2)).Bool == r.Other, r => r.Flag, r => r.Other == !(r.A == 2) == r.Other);
             yield return Case("OrTokenEndsChain", r => r.Flag == r.Other == DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool, r => r.Flag, r => r.Other == (r.A == 2 || r.B == 1));
