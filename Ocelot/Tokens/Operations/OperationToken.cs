@@ -1,7 +1,6 @@
 using System;
 using Pooshit.Ocelot.Entities.Descriptors;
 using Pooshit.Ocelot.Entities.Operations.Prepared;
-using Pooshit.Ocelot.Extensions;
 using Pooshit.Ocelot.Info;
 
 namespace Pooshit.Ocelot.Tokens.Operations {
@@ -108,27 +107,34 @@ namespace Pooshit.Ocelot.Tokens.Operations {
             }
         }
 
+        bool ContinuesChain(ISqlToken operand, bool isLeft) {
+            if (operand is not OperationToken operation || operation.op != op)
+                return false;
+
+            if (op is Operand.AndAlso or Operand.OrElse)
+                return true;
+
+            return isLeft && op is Operand.Multiply or Operand.Divide or Operand.Add or Operand.Subtract or Operand.And or Operand.Or or Operand.ExclusiveOr or Operand.ShiftLeft or Operand.ShiftRight;
+        }
+
+        void AppendGrouped(ISqlToken operand, bool isLeft, IDBInfo dbinfo, IOperationPreparator preparator, Func<Type, EntityDescriptor> models, string tablealias) {
+            bool enclose = operand is ExpressionToken or OperationToken && !ContinuesChain(operand, isLeft);
+            if (enclose)
+                preparator.AppendText("(");
+            operand.ToSql(dbinfo, preparator, models, tablealias);
+            if (enclose)
+                preparator.AppendText(")");
+        }
+
         /// <inheritdoc />
         public override void ToSql(IDBInfo dbinfo, IOperationPreparator preparator, Func<Type, EntityDescriptor> models, string tablealias) {
-            if (lhs != null) {
-                if (lhs is OperationToken lhsOperation && lhsOperation.op.GetPriority() < op.GetPriority()) {
-                    preparator.AppendText("(");
-                    lhs.ToSql(dbinfo, preparator, models, tablealias);
-                    preparator.AppendText(")");
-                }
-                else lhs.ToSql(dbinfo, preparator, models, tablealias);
-            }
+            if (lhs != null)
+                AppendGrouped(lhs, true, dbinfo, preparator, models, tablealias);
 
             AppendOperand(preparator);
 
-            if (rhs != null) {
-                if (rhs is OperationToken rhsOperation && rhsOperation.op.GetPriority() < op.GetPriority()) {
-                    preparator.AppendText("(");
-                    rhs.ToSql(dbinfo, preparator, models, tablealias);
-                    preparator.AppendText(")");
-                }
-                else rhs.ToSql(dbinfo, preparator, models, tablealias);
-            }
+            if (rhs != null)
+                AppendGrouped(rhs, false, dbinfo, preparator, models, tablealias);
         }
     }
 }
