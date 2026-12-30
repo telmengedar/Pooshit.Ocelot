@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using NUnit.Framework;
 using Pooshit.Ocelot.Entities;
 using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
+using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Values;
 
 namespace Pooshit.Ocelot.Tests.Operations;
 
@@ -13,8 +16,34 @@ public class OperandGroupingTests {
 
     [TestCaseSource(typeof(OperandGroupingCases), nameof(OperandGroupingCases.Shared))]
     [TestCaseSource(typeof(OperandGroupingCases), nameof(OperandGroupingCases.BitwiseConditions))]
+    [TestCaseSource(typeof(OperandGroupingCases), nameof(OperandGroupingCases.Translated))]
     [Parallelizable]
     public void ExecuteEntities_GroupedOperandsOnSqlite_ReturnsCSharpRows(Expression<Func<Operands, bool>> predicate, Func<Operands, bool> evaluation) {
+        IEntityManager entitymanager = TestData.CreateEntityManager();
+        Operands[] stored = OperandGroupingCases.Store(entitymanager);
+        long[] expected = stored.Where(evaluation).Select(r => r.Id).ToArray();
+
+        long[] result = entitymanager.Load<Operands>().Where(predicate).ExecuteEntities().Select(r => r.Id).ToArray();
+
+        Assert.That(expected, Is.Not.Empty.And.Length.LessThan(stored.Length));
+        Assert.That(result, Is.EquivalentTo(expected));
+    }
+
+    static IEnumerable<TestCaseData> SqliteCasts {
+        get {
+            yield return Case("TicksRightDifference", r => r.A - DB.Cast(r.B - 1, CastType.Ticks).Int64 == -3, r => r.A - (r.B - 1) == -3);
+            yield return Case("DayOfMonthOfSum", r => DB.Cast(r.A * 864000000000L + 630822816000000000L, CastType.DayOfMonth).String == "03",
+                r => new DateTime(r.A * 864000000000L + 630822816000000000L).ToString("dd") == "03");
+        }
+    }
+
+    static TestCaseData Case(string name, Expression<Func<Operands, bool>> predicate, Func<Operands, bool> evaluation) {
+        return new TestCaseData(predicate, evaluation).SetArgDisplayNames(name);
+    }
+
+    [TestCaseSource(nameof(SqliteCasts))]
+    [Parallelizable]
+    public void ExecuteEntities_CompoundCastArgumentOnSqlite_ReturnsCSharpRows(Expression<Func<Operands, bool>> predicate, Func<Operands, bool> evaluation) {
         IEntityManager entitymanager = TestData.CreateEntityManager();
         Operands[] stored = OperandGroupingCases.Store(entitymanager);
         long[] expected = stored.Where(evaluation).Select(r => r.Id).ToArray();

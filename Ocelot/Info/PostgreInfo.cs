@@ -221,9 +221,9 @@ public class PostgreInfo : DBInfo {
                                 operation.AppendText("AS TEXT)");
                                 break;
                             case CastType.Ticks:
-                                operation.AppendText("EXTRACT(EPOCH FROM");
+                                operation.AppendText("(EXTRACT(EPOCH FROM");
                                 visitor.Visit(methodCall.Arguments[0]);
-                                operation.AppendText(") * 10000000");
+                                operation.AppendText(") * 10000000)");
                             break;
                             case CastType.Vector:
                                 visitor.Visit(methodCall.Arguments[0]);

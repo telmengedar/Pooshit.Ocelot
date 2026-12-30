@@ -12,6 +12,9 @@ using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
+using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Expressions;
+using Pooshit.Ocelot.Tokens.Values;
 
 namespace Pooshit.Ocelot.Tests.Operations;
 
@@ -112,6 +115,52 @@ public class OperandGroupingSqlTests {
         string command = Render(new MySQLInfo(), r => (r.A * r.B ^ r.C) == 0);
 
         Assert.That(command, Is.EqualTo("( ( `a` * `b` ) ^ `c` ) = @1"));
+    }
+
+    static IEnumerable<TestCaseData> DialectsOfTranslatedCalls {
+        get {
+            yield return new TestCaseData(new SQLiteInfo(), "[", "]").SetArgDisplayNames("SQLite");
+            yield return new TestCaseData(new PostgreInfo(), "\"", "\"").SetArgDisplayNames("Postgres");
+            yield return new TestCaseData(new MySQLInfo(), "`", "`").SetArgDisplayNames("MySql");
+            yield return new TestCaseData(new MsSqlInfo(), "\"", "\"").SetArgDisplayNames("MsSql");
+        }
+    }
+
+    [TestCaseSource(nameof(DialectsOfTranslatedCalls))]
+    [Parallelizable]
+    public void GetCriteriaText_TranslatedOperands_RendersTreeGrouping(IDBInfo dbinfo, string open, string close) {
+        string a = $"{open}a{close}";
+        string b = $"{open}b{close}";
+        ISqlToken braced = DB.Value<Operands>(x => x.B - x.A);
+
+        Assert.Multiple(() => {
+            Assert.That(Render(dbinfo, r => r.A - Xpr.Constant(r.B - 1).Int32 == 0), Is.EqualTo($"{a} - ( {b} - @1 ) = @2"));
+            Assert.That(Render(dbinfo, r => !DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool), Is.EqualTo($"NOT ( {a} = @1 OR {b} = @2 )"));
+            Assert.That(Render(dbinfo, r => r.A - DB.Property<Operands>(x => x.B - x.A).Int32 == 0), Is.EqualTo($"{a} - ( {b} - {a} ) = @1"));
+            Assert.That(Render(dbinfo, r => r.A - braced.Int32 == 0), Is.EqualTo($"{a} - ( {b} - {a} ) = @1"));
+            Assert.That(Render(dbinfo, r => DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool), Is.EqualTo($"{a} = @1 OR {b} = @2"));
+        });
+    }
+
+    [TestCase(CastType.Date)]
+    [TestCase(CastType.DateTime)]
+    [TestCase(CastType.Year)]
+    [TestCase(CastType.Month)]
+    [TestCase(CastType.DayOfMonth)]
+    [TestCase(CastType.Hour)]
+    [TestCase(CastType.Minute)]
+    [TestCase(CastType.Second)]
+    [TestCase(CastType.DayOfYear)]
+    [TestCase(CastType.DayOfWeek)]
+    [TestCase(CastType.WeekOfYear)]
+    [Parallelizable]
+    public void Visit_CompoundDateCastArgumentOnSqlite_ParenthesizesArgument(CastType type) {
+        OperationPreparator preparator = new();
+        Expression<Func<Operands, object>> cast = r => DB.Cast(r.A - r.B, type);
+
+        CriteriaVisitor.GetCriteriaText(cast, EntityDescriptor.Create, new SQLiteInfo(), preparator);
+
+        Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Does.Contain("( [a] - [b] ) /10000000"));
     }
 
     static string RenderAssignment(IDBInfo dbinfo, Expression<Func<Operands, bool>> setter) {

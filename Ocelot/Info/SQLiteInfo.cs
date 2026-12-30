@@ -54,57 +54,57 @@ public class SQLiteInfo : DBInfo {
                         switch ((CastType)visitor.GetHost(methodCall.Arguments[1])) {
                             case CastType.Date:
                                 operation.AppendText("date(strftime('%Y-%m-%d',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch'))");
                             break;
                             case CastType.DateTime:
                                 operation.AppendText("datetime(strftime('%Y-%m-%d %H:%M:%S',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch'))");
                             break;
                             case CastType.Year:
                                 operation.AppendText("strftime('%Y',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.Month:
                                 operation.AppendText("strftime('%m',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.DayOfMonth:
                                 operation.AppendText("strftime('%d',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.Hour:
                                 operation.AppendText("strftime('%H',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.Minute:
                                 operation.AppendText("strftime('%M',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.Second:
                                 operation.AppendText("strftime('%S',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.DayOfYear:
                                 operation.AppendText("strftime('%j',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.DayOfWeek:
                                 operation.AppendText("strftime('%w',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.WeekOfYear:
                                 operation.AppendText("strftime('%W',");
-                                visitor.Visit(methodCall.Arguments[0]);
+                                visitor.VisitDividend(methodCall.Arguments[0]);
                                 operation.AppendText("/10000000 - 62135596800, 'unixepoch')");
                             break;
                             case CastType.Integer:

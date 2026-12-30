@@ -8,6 +8,8 @@ using Pooshit.Ocelot.Entities.Operations;
 using Pooshit.Ocelot.Entities.Operations.Prepared;
 using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Tests.Entities;
+using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Expressions;
 
 namespace Pooshit.Ocelot.Tests.Data;
 
@@ -104,6 +106,27 @@ public static class OperandGroupingCases {
             yield return Case("ComparisonsUnderAndUnderOr", r => r.Flag | r.A == 2 & r.B == 1);
             yield return Case("InUnderAnd", r => r.Flag & r.A.In(numbers), r => r.Flag & numbers.Contains(r.A));
             yield return Case("NotUnderAnd", r => r.Other & !r.Flag);
+        }
+    }
+
+    /// <summary>
+    /// predicates of which parts are translated by a call or a token
+    /// </summary>
+    public static IEnumerable<TestCaseData> Translated {
+        get {
+            ISqlToken either = DB.Predicate<Operands>(x => x.A == 2 || x.B == 1);
+            ISqlToken difference = DB.Property<Operands>(x => x.B - x.C);
+            EntityField sum = EntityField.Create<Operands>(x => x.B + x.C);
+
+            yield return Case("ConstantRightDifference", r => r.A - Xpr.Constant(r.B - 1).Int32 == -3, r => r.A - (r.B - 1) == -3);
+            yield return Case("PredicateTokenUnderAnd", r => r.Flag && DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool, r => r.Flag && (r.A == 2 || r.B == 1));
+            yield return Case("PredicateTokenUnderNot", r => !DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool, r => !(r.A == 2 || r.B == 1));
+            yield return Case("CapturedPredicateUnderAnd", r => r.Flag && either.Bool, r => r.Flag && (r.A == 2 || r.B == 1));
+            yield return Case("CapturedPredicateTypedUnderNot", r => !either.Type<bool>(), r => !(r.A == 2 || r.B == 1));
+            yield return Case("PredicateInsidePredicateToken", r => !DB.Predicate<Operands>(x => Xpr.Predicate(x.A == 2 || x.B == 1).Bool).Bool, r => !(r.A == 2 || r.B == 1));
+            yield return Case("PropertyTokenRightDifference", r => r.A - DB.Property<Operands>(x => x.B - x.C).Int32 == 1, r => r.A - (r.B - r.C) == 1);
+            yield return Case("CapturedPropertyUnderProduct", r => r.A * difference.Int32 == 14, r => r.A * (r.B - r.C) == 14);
+            yield return Case("CapturedEntityFieldRightSum", r => r.A - sum.Int32 == 0, r => r.A - (r.B + r.C) == 0);
         }
     }
 
