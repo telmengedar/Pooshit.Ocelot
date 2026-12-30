@@ -130,4 +130,55 @@ public class UntypedJoinTests {
         Assert.That(sql, Does.Contain($"INNER JOIN joineddetail ON joineddetail.{info.MaskColumn("reference")} = "));
         Assert.That(sql, Does.Contain($"LEFT JOIN observed.qualified ON observed.qualified.{info.MaskColumn("name")} = ").IgnoreCase);
     }
+
+    [TestCase(false), TestCase(true), Parallelizable]
+    public void Join_TypedOperationWithAlias_ParameterAddressesOuterRow(bool postgres) {
+        Run(postgres, em => {
+            LoadOperation<ValueModel> operation = em.Load<ValueModel>(v => v.Integer)
+                .Join(em.Load<JoinedDetail>(d => d.Number).Where(d => d.Reference == 0), v => v.Integer == 3, "o");
+
+            Assert.That(operation.ExecuteSet<int>(), Is.EqualTo(new[] { 3 }));
+        });
+    }
+
+    [TestCase(false), TestCase(true), Parallelizable]
+    public void LeftJoin_TypedOperationWithAlias_ParameterAddressesOuterRow(bool postgres) {
+        Run(postgres, em => {
+            LoadOperation<ValueModel> operation = em.Load<ValueModel>(v => v.Integer)
+                .LeftJoin(em.Load<JoinedDetail>(d => d.Number).Where(d => d.Reference < 2), v => v.Integer == 3, "o");
+
+            Assert.That(operation.ExecuteSet<int>().OrderBy(i => i), Is.EqualTo(new[] { 0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9 }));
+        });
+    }
+
+    [TestCaseSource(nameof(Dialects)), Parallelizable]
+    public void Join_UntypedWithEmptyAlias_RendersAsWithoutAlias(IDBInfo info) {
+        IEntityManager em = CreateRenderer(info);
+        string Sql(string alias) => Render(em.Load(DB.Column("t", "integer"))
+            .Join<JoinedDetail>(detail => detail.Reference == 3, alias)
+            .LeftJoin<ValueModel>(value => value.Integer == 1, alias));
+
+        Assert.That(Sql(""), Is.EqualTo(Sql(null)));
+    }
+
+    [TestCaseSource(nameof(Dialects)), Parallelizable]
+    public void Join_TypedWithEmptyAlias_RendersAsWithoutAlias(IDBInfo info) {
+        IEntityManager em = CreateRenderer(info);
+        string Sql(string alias) => em.Load<ValueModel>(v => v.Integer)
+            .Join<JoinedDetail>((value, detail) => value.Integer == detail.Reference, alias).Prepare().CommandText;
+
+        Assert.That(Sql(""), Is.EqualTo(Sql(null)));
+    }
+
+    [Test, Parallelizable]
+    public void LateralJoin_TypedWithEmptyAlias_RendersPredicateWithoutAlias() {
+        IEntityManager em = CreateRenderer(new PostgreInfo());
+
+        string sql = em.Load<ValueModel>(v => v.Integer)
+            .LateralJoin<JoinedDetail>(em.Load<JoinedDetail>(d => d.Reference), (value, detail) => value.Integer == detail.Reference, "")
+            .Prepare().CommandText;
+
+        Assert.That(sql, Does.Contain("ON t.\"integer\" = \"reference\""));
+        Assert.That(sql, Does.Not.Contain("\"reference\" FROM joineddetail ) AS"));
+    }
 }
