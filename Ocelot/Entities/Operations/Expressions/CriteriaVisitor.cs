@@ -83,6 +83,11 @@ public class CriteriaVisitor : ExpressionVisitor {
             return;
         }
 
+        if(expression is JoinPredicateExpression joinPredicate) {
+            GetCriteriaText(joinPredicate.Predicate, descriptorgetter, dbinfo, preparator, aliases[0], joinPredicate.Join.Alias);
+            return;
+        }
+
         CriteriaVisitor visitor = new(descriptorgetter, preparator, dbinfo, true, GetParameterAliases(expression as LambdaExpression, aliases).ToArray());
         visitor.Visit(expression);
     }
