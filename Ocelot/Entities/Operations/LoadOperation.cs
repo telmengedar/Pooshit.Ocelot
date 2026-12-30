@@ -24,9 +24,11 @@ namespace Pooshit.Ocelot.Entities.Operations;
 /// <typeparam name="TLoad">type of initially loaded entity</typeparam>
 /// <typeparam name="TJoin">type of joined entity</typeparam>
 public class LoadOperation<TLoad, TJoin> : LoadOperation<TLoad> {
+    readonly JoinOperation join;
 
     internal LoadOperation(LoadOperation<TLoad> origin)
         : base(origin) {
+        join = origin.JoinOperations[^1];
     }
 
     /// <summary>
@@ -35,7 +37,7 @@ public class LoadOperation<TLoad, TJoin> : LoadOperation<TLoad> {
     /// <param name="criterias"></param>
     /// <returns></returns>
     public LoadOperation<TLoad, TJoin> Where(Expression<Func<TLoad, TJoin, bool>> criterias) {
-        Criterias = ConjunctionExpression.Combine(Criterias, criterias);
+        Criterias = ConjunctionExpression.Combine(Criterias, JoinPredicateExpression.Bind(criterias, join));
         return this;
     }
 
@@ -75,7 +77,7 @@ public class LoadOperation<TLoad, TJoin> : LoadOperation<TLoad> {
     /// <param name="criterias"></param>
     /// <returns></returns>
     public LoadOperation<TLoad, TJoin> Having(Expression<Func<TLoad, TJoin, bool>> criterias) {
-        Havings = ConjunctionExpression.Combine(Havings, criterias);
+        Havings = ConjunctionExpression.Combine(Havings, JoinPredicateExpression.Bind(criterias, join));
         return this;
     }
 
