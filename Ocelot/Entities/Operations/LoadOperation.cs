@@ -30,12 +30,12 @@ public class LoadOperation<TLoad, TJoin> : LoadOperation<TLoad> {
     }
 
     /// <summary>
-    /// specifies criterias for the operation
+    /// adds criterias for the operation, combined with earlier ones by AND
     /// </summary>
     /// <param name="criterias"></param>
     /// <returns></returns>
     public LoadOperation<TLoad, TJoin> Where(Expression<Func<TLoad, TJoin, bool>> criterias) {
-        Criterias = criterias;
+        Criterias = ConjunctionExpression.Combine(Criterias, criterias);
         return this;
     }
 
@@ -70,12 +70,12 @@ public class LoadOperation<TLoad, TJoin> : LoadOperation<TLoad> {
     }
 
     /// <summary>
-    /// specifies having criterias for the operation
+    /// adds having criterias for the operation, combined with earlier ones by AND
     /// </summary>
     /// <param name="criterias"></param>
     /// <returns></returns>
     public LoadOperation<TLoad, TJoin> Having(Expression<Func<TLoad, TJoin, bool>> criterias) {
-        Havings = criterias;
+        Havings = ConjunctionExpression.Combine(Havings, criterias);
         return this;
     }
 
@@ -721,22 +721,22 @@ public class LoadOperation<T> : IDatabaseOperation {
     }
 
     /// <summary>
-    /// specifies criterias for the operation
+    /// adds criterias for the operation, combined with earlier ones by AND
     /// </summary>
     /// <param name="criterias"></param>
     /// <returns></returns>
     public LoadOperation<T> Where(Expression<Func<T, bool>> criterias) {
-        Criterias = criterias;
+        Criterias = ConjunctionExpression.Combine(Criterias, criterias);
         return this;
     }
 
     /// <summary>
-    /// specifies having criterias for the operation
+    /// adds having criterias for the operation, combined with earlier ones by AND
     /// </summary>
     /// <param name="criterias"></param>
     /// <returns></returns>
     public LoadOperation<T> Having(Expression<Func<T, bool>> criterias) {
-        Havings = criterias;
+        Havings = ConjunctionExpression.Combine(Havings, criterias);
         return this;
     }
 
@@ -1391,13 +1391,13 @@ public class LoadOperation : ILoadOperation {
 
     /// <inheritdoc />
     public ILoadOperation Where(Expression<Func<bool>> criterias) {
-        Criterias = criterias;
+        Criterias = ConjunctionExpression.Combine(Criterias, criterias);
         return this;
     }
 
     /// <inheritdoc />
     public ILoadOperation Having(Expression<Func<bool>> criterias) {
-        Havings = criterias;
+        Havings = ConjunctionExpression.Combine(Havings, criterias);
         return this;
     }
 

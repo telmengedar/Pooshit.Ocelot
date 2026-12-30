@@ -235,6 +235,12 @@ You can of course also specify a filter if you don't want to load all entities f
 entitymanager.Load<Entity>().Where(e=>e.ID>70 && e.ID<112).Execute();
 ```
 
+Every further call of `Where` or `Having` on an operation adds a filter. All filters have to match, as if they were combined with AND. This applies to loading, updating and deleting.
+
+```
+entitymanager.Load<Entity>().Where(e=>e.ID>70).Where(e=>e.ID<112).Execute();
+```
+
 ### Loading values of entities
 
 Sometimes you don't need the full entity but just values of an entity
