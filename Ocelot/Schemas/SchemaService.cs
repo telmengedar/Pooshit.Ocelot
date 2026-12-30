@@ -27,18 +27,17 @@ public class SchemaService : ISchemaService {
     public IDBClient Database { get; }
 
     /// <inheritdoc />
-    public Task CreateSchema(Schema schema, Transaction transaction = null) {
+    public async Task CreateSchema(Schema schema, Transaction transaction = null) {
         if (schema is TableSchema tableSchema)
             IdentifierGuard.TableModel(tableSchema.Name, tableSchema.Columns, tableSchema.Index, tableSchema.Unique);
 
-        if (Database.DBInfo.CheckIfTableExists(Database, schema.Name, transaction))
+        if (await Database.DBInfo.CheckIfTableExistsAsync(Database, schema.Name, transaction))
             throw new ArgumentException($"'{schema.Name}' already exists in database");
 
         if (schema is ViewSchema viewSchema) {
-            return Database.NonQueryAsync(transaction, viewSchema.Definition);
+            await Database.NonQueryAsync(transaction, viewSchema.Definition);
         }
-
-        return CreateTable(Database, schema as TableSchema, transaction);
+        else await CreateTable(Database, schema as TableSchema, transaction);
     }
 
     /// <inheritdoc />

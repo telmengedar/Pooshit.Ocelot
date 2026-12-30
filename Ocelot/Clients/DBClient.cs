@@ -95,7 +95,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<int> NonQueryPreparedAsync(Transaction transaction, string commandstring, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        using PreparedCommand command = PrepareCommand(transaction, commandstring, parameters, true);
+        using PreparedCommand command = await PrepareCommandAsync(transaction, commandstring, parameters, true, cancellationToken);
         try {
             return await command.Command.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -109,7 +109,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<DataTable> QueryPreparedAsync(Transaction transaction, string query, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        using PreparedCommand command = PrepareCommand(transaction, query, parameters, true);
+        using PreparedCommand command = await PrepareCommandAsync(transaction, query, parameters, true, cancellationToken);
 
         try {
             using IDataReader reader = await command.Command.ExecuteReaderAsync(cancellationToken);
@@ -125,7 +125,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<object> ScalarPreparedAsync(Transaction transaction, string query, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        using PreparedCommand command = PrepareCommand(transaction, query, parameters, true);
+        using PreparedCommand command = await PrepareCommandAsync(transaction, query, parameters, true, cancellationToken);
         try {
             return await command.Command.ExecuteScalarAsync(cancellationToken);
         }
@@ -139,7 +139,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async IAsyncEnumerable<object> SetPreparedAsync(Transaction transaction, string query, IEnumerable<object> parameters, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken) {
-        PreparedCommand command = PrepareCommand(transaction, query, parameters, true);
+        PreparedCommand command = await PrepareCommandAsync(transaction, query, parameters, true, cancellationToken);
 
         DbDataReader reader;
         try {
@@ -179,7 +179,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<Reader> ReaderAsync(Transaction transaction, string command, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        PreparedCommand prepared = PrepareCommand(transaction, command, parameters, false);
+        PreparedCommand prepared = await PrepareCommandAsync(transaction, command, parameters, false, cancellationToken);
         try {
             return new(await prepared.Command.ExecuteReaderAsync(cancellationToken), prepared, DBInfo);
         }
@@ -203,7 +203,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<Reader> ReaderPreparedAsync(Transaction transaction, string command, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        PreparedCommand prepared = PrepareCommand(transaction, command, parameters, true);
+        PreparedCommand prepared = await PrepareCommandAsync(transaction, command, parameters, true, cancellationToken);
         try {
             return new Reader(await prepared.Command.ExecuteReaderAsync(cancellationToken), prepared, DBInfo);
         }
@@ -220,11 +220,7 @@ public class DBClient : ADbClient {
         DbCommand command = null;
         try {
             command = connection.Connection.CreateCommand();
-            command.CommandText = commandString;
-            command.CommandTimeout = 0;
-
-            foreach (object value in parameters)
-                DBInfo.CreateParameter(command, value);
+            FillCommand(command, commandString, parameters);
 
             if (prepare)
                 command.Prepare();
@@ -237,6 +233,34 @@ public class DBClient : ADbClient {
             connection.Dispose();
             throw;
         }
+    }
+
+    async Task<PreparedCommand> PrepareCommandAsync(Transaction transaction, string commandString, IEnumerable<object> parameters, bool prepare, CancellationToken cancellationToken) {
+        IConnection connection = await ConnectAsync(transaction);
+        DbCommand command = null;
+        try {
+            command = connection.Connection.CreateCommand();
+            FillCommand(command, commandString, parameters);
+
+            if (prepare)
+                await command.PrepareAsync(cancellationToken);
+            if (transaction != null)
+                command.Transaction = transaction.DbTransaction;
+            return new PreparedCommand(connection, command);
+        }
+        catch {
+            command?.Dispose();
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    void FillCommand(DbCommand command, string commandString, IEnumerable<object> parameters) {
+        command.CommandText = commandString;
+        command.CommandTimeout = 0;
+
+        foreach (object value in parameters)
+            DBInfo.CreateParameter(command, value);
     }
 
     /// <inheritdoc />
@@ -252,7 +276,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<int> NonQueryAsync(Transaction transaction, string commandstring, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        using PreparedCommand command = PrepareCommand(transaction, commandstring, parameters, false);
+        using PreparedCommand command = await PrepareCommandAsync(transaction, commandstring, parameters, false, cancellationToken);
         try {
             return await command.Command.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -278,7 +302,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<DataTable> QueryAsync(Transaction transaction, string query, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        using PreparedCommand command = PrepareCommand(transaction, query, parameters, false);
+        using PreparedCommand command = await PrepareCommandAsync(transaction, query, parameters, false, cancellationToken);
         try {
             using IDataReader reader = await command.Command.ExecuteReaderAsync(cancellationToken);
             return CreateTable(reader);
@@ -304,7 +328,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async Task<object> ScalarAsync(Transaction transaction, string query, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        using PreparedCommand command = PrepareCommand(transaction, query, parameters, false);
+        using PreparedCommand command = await PrepareCommandAsync(transaction, query, parameters, false, cancellationToken);
         try {
             return await command.Command.ExecuteScalarAsync(cancellationToken);
         }
@@ -336,7 +360,7 @@ public class DBClient : ADbClient {
 
     /// <inheritdoc />
     public override async IAsyncEnumerable<object> SetAsync(Transaction transaction, string query, IEnumerable<object> parameters, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken) {
-        using PreparedCommand command = PrepareCommand(transaction, query, parameters, false);
+        using PreparedCommand command = await PrepareCommandAsync(transaction, query, parameters, false, cancellationToken);
 
         DbDataReader reader;
         try {
