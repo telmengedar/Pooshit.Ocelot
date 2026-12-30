@@ -11,20 +11,21 @@ namespace Pooshit.Ocelot.Tokens {
     /// expression translated to sql
     /// </summary>
     public class ExpressionToken : SqlToken {
-        readonly Expression expression;
-        readonly bool useBraces;
-
         internal ExpressionToken(Expression expression, bool useBraces=false) {
-            this.expression = expression;
-            this.useBraces = useBraces;
+            Expression = expression;
+            UsesBraces = useBraces;
         }
+
+        internal Expression Expression { get; }
+
+        internal bool UsesBraces { get; }
 
         /// <inheritdoc />
         public override void ToSql(IDBInfo dbinfo, IOperationPreparator preparator, Func<Type, EntityDescriptor> models, string tablealias) {
-            if (useBraces)
+            if (UsesBraces)
                 preparator.AppendText("(");
-            CriteriaVisitor.GetCriteriaText(expression, models, dbinfo, preparator, tablealias);
-            if (useBraces)
+            CriteriaVisitor.GetCriteriaText(Expression, models, dbinfo, preparator, tablealias);
+            if (UsesBraces)
                 preparator.AppendText(")");
         }
     }

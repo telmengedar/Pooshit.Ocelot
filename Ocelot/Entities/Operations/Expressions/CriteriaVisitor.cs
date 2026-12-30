@@ -9,6 +9,8 @@ using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Tokens;
 using Pooshit.Ocelot.Tokens.Expressions;
+using Pooshit.Ocelot.Tokens.Operations;
+using Pooshit.Ocelot.Tokens.Values;
 using Converter = Pooshit.Ocelot.Extern.Converter;
 
 namespace Pooshit.Ocelot.Entities.Operations.Expressions;
@@ -17,6 +19,7 @@ namespace Pooshit.Ocelot.Entities.Operations.Expressions;
 /// visits an expression tree to convert it to sql
 /// </summary>
 public class CriteriaVisitor : ExpressionVisitor {
+    static readonly (ExpressionType Operation, bool IsBoolean, bool IsRight) chainPosition = (ExpressionType.Assign, false, false);
     readonly Dictionary<string, string> aliases = new();
     readonly Func<Type, EntityDescriptor> descriptorgetter;
     readonly IOperationPreparator preparator;
@@ -205,6 +208,8 @@ public class CriteriaVisitor : ExpressionVisitor {
         (ExpressionType operation, bool isBoolean, bool isRight) = operations.Peek();
         int comparison = GetPriority(ExpressionType.Equal, false);
         int logicalNot = GetPriority(ExpressionType.Not, true);
+        if(operation == chainPosition.Operation)
+            return priority >= comparison;
         if(operation == ExpressionType.Negate || operation == ExpressionType.Not && !isBoolean)
             return priority >= 0;
         if(operation == ExpressionType.Not)
@@ -317,13 +322,43 @@ public class CriteriaVisitor : ExpressionVisitor {
                 }
             }
             else if(value is IDBField field)
-                dbInfo.Append(field, preparator, descriptorgetter);
+                AppendField(field);
             else {
                 preparator.AppendParameter(Converter.Convert(value, dbInfo.GetDBRepresentation(value.GetType())));
             }
         }
 
         remainder = ExpressionType.Default;
+    }
+
+    void AppendField(IDBField field) {
+        (Expression nested, string alias) = field switch {
+            ExpressionToken { UsesBraces: false } token => (token.Expression, null),
+            PropertyToken token => (token.PropertyExpression, token.Alias),
+            EntityField entity => (entity.FieldExpression, null),
+            ConstantValue { Value: Expression expression } => (expression, null),
+            _ => (null, (string)null)
+        };
+
+        bool isOperand = operations.TryPeek(out (ExpressionType Operation, bool IsBoolean, bool IsRight) enclosing);
+        if(isOperand && nested != null) {
+            CriteriaVisitor visitor = new(descriptorgetter, preparator, dbInfo, true, GetParameterAliases(nested as LambdaExpression, [alias]).ToArray());
+            bool continuesChain = isChainedAssignment && enclosing.Operation is ExpressionType.Equal or ExpressionType.NotEqual;
+            visitor.operations.Push(continuesChain ? chainPosition : enclosing);
+            visitor.Visit(nested);
+            return;
+        }
+
+        bool parenthesis = isOperand && field is OperationToken;
+        if(parenthesis)
+            preparator.AppendText("(");
+        dbInfo.Append(field, preparator, descriptorgetter);
+        if(parenthesis)
+            preparator.AppendText(")");
+    }
+
+    internal void VisitDividend(Expression dividend) {
+        VisitOperand(dividend, ExpressionType.Divide);
     }
 
     /// <inheritdoc />
@@ -494,7 +529,8 @@ public class CriteriaVisitor : ExpressionVisitor {
         AppendValueRemainder();
         remainder = ExpressionType.Default;
         bool isBoolean = node.Operand.Type == typeof(bool);
-        if(isChainedAssignment) {
+        bool negatesInChain = isBoolean && node.NodeType == ExpressionType.Not && operations.TryPeek(out (ExpressionType Operation, bool IsBoolean, bool IsRight) enclosing) && enclosing == chainPosition;
+        if(isChainedAssignment || negatesInChain) {
             AddOperant(node.NodeType, isBoolean);
             Visit(node.Operand);
             return node;
@@ -602,7 +638,7 @@ public class CriteriaVisitor : ExpressionVisitor {
     protected override Expression VisitMethodCall(MethodCallExpression node) {
         AppendValueRemainder();
 
-        bool isOperand = operations.TryPeek(out (ExpressionType Operation, bool IsBoolean, bool IsRight) enclosing);
+        bool isOperand = operations.TryPeek(out (ExpressionType Operation, bool IsBoolean, bool IsRight) enclosing) && !IsReplacedByField(node);
         if(isOperand)
             operations.Push((enclosing.Operation, enclosing.IsBoolean, false));
 
@@ -610,6 +646,10 @@ public class CriteriaVisitor : ExpressionVisitor {
         if(isOperand)
             operations.Pop();
         return result;
+    }
+
+    static bool IsReplacedByField(MethodCallExpression node) {
+        return typeof(IDBField).IsAssignableFrom(node.Type) || typeof(IDBField).IsAssignableFrom(node.Method.DeclaringType);
     }
 
     Expression TranslateMethodCall(MethodCallExpression node) {

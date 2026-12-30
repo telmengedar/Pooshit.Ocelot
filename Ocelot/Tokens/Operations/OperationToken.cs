@@ -2,6 +2,7 @@ using System;
 using Pooshit.Ocelot.Entities.Descriptors;
 using Pooshit.Ocelot.Entities.Operations.Prepared;
 using Pooshit.Ocelot.Info;
+using Pooshit.Ocelot.Tokens.Values;
 
 namespace Pooshit.Ocelot.Tokens.Operations {
     
@@ -118,7 +119,7 @@ namespace Pooshit.Ocelot.Tokens.Operations {
         }
 
         void AppendGrouped(ISqlToken operand, bool isLeft, IDBInfo dbinfo, IOperationPreparator preparator, Func<Type, EntityDescriptor> models, string tablealias) {
-            bool enclose = operand is ExpressionToken or OperationToken && !ContinuesChain(operand, isLeft);
+            bool enclose = operand is ExpressionToken or OperationToken or PropertyToken && !ContinuesChain(operand, isLeft);
             if (enclose)
                 preparator.AppendText("(");
             operand.ToSql(dbinfo, preparator, models, tablealias);

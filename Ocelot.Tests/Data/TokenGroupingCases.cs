@@ -53,6 +53,7 @@ public static class TokenGroupingCases {
             yield return Case("SumTimesFactor", r => (r.A + r.B) * r.C == 3, (Matches(Op(Op(A, Operand.Add, B), Operand.Multiply, C), 3), CriteriaOperator.AND));
             yield return Case("DifferenceOfDifference", r => r.A - (r.B - r.C) == 2, (Matches(Op(A, Operand.Subtract, Op(B, Operand.Subtract, C)), 2), CriteriaOperator.AND));
             yield return Case("QuotientByProduct", r => r.A / (r.B * r.C) == 1, (Matches(Op(A, Operand.Divide, Op(B, Operand.Multiply, C)), 1), CriteriaOperator.AND));
+            yield return Case("DifferenceOfPropertyToken", r => r.A - (r.B - r.C) == 2, (Matches(Op(A, Operand.Subtract, DB.Property<Operands>(r => r.B - r.C)), 2), CriteriaOperator.AND));
             yield return Case("ChainedDifference", r => r.A - r.B - r.C == 0, (Matches(Op(Op(A, Operand.Subtract, B), Operand.Subtract, C), 0), CriteriaOperator.AND));
             yield return Case("SumOfShift", r => r.A + (r.B << 1) == 4, (Matches(Op(A, Operand.Add, Op(B, Operand.ShiftLeft, DB.Constant(1))), 4), CriteriaOperator.AND));
             yield return Case("ShiftOfSum", r => (r.A + r.B) << 1 == 6, (Matches(Op(Op(A, Operand.Add, B), Operand.ShiftLeft, DB.Constant(1)), 6), CriteriaOperator.AND));

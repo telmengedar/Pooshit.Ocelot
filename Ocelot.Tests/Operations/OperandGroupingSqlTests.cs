@@ -12,6 +12,9 @@ using Pooshit.Ocelot.Fields;
 using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
+using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Expressions;
+using Pooshit.Ocelot.Tokens.Values;
 
 namespace Pooshit.Ocelot.Tests.Operations;
 
@@ -114,6 +117,73 @@ public class OperandGroupingSqlTests {
         Assert.That(command, Is.EqualTo("( ( `a` * `b` ) ^ `c` ) = @1"));
     }
 
+    static IEnumerable<TestCaseData> DialectsOfTranslatedCalls {
+        get {
+            yield return new TestCaseData(new SQLiteInfo(), "[", "]").SetArgDisplayNames("SQLite");
+            yield return new TestCaseData(new PostgreInfo(), "\"", "\"").SetArgDisplayNames("Postgres");
+            yield return new TestCaseData(new MySQLInfo(), "`", "`").SetArgDisplayNames("MySql");
+            yield return new TestCaseData(new MsSqlInfo(), "\"", "\"").SetArgDisplayNames("MsSql");
+        }
+    }
+
+    [TestCaseSource(nameof(DialectsOfTranslatedCalls))]
+    [Parallelizable]
+    public void GetCriteriaText_TranslatedOperands_RendersTreeGrouping(IDBInfo dbinfo, string open, string close) {
+        string a = $"{open}a{close}";
+        string b = $"{open}b{close}";
+        ISqlToken braced = DB.Value<Operands>(x => x.B - x.A);
+
+        Assert.Multiple(() => {
+            Assert.That(Render(dbinfo, r => r.A - Xpr.Constant(r.B - 1).Int32 == 0), Is.EqualTo($"{a} - ( {b} - @1 ) = @2"));
+            Assert.That(Render(dbinfo, r => !DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool), Is.EqualTo($"NOT ( {a} = @1 OR {b} = @2 )"));
+            Assert.That(Render(dbinfo, r => r.A - DB.Property<Operands>(x => x.B - x.A).Int32 == 0), Is.EqualTo($"{a} - ( {b} - {a} ) = @1"));
+            Assert.That(Render(dbinfo, r => r.A - braced.Int32 == 0), Is.EqualTo($"{a} - ( {b} - {a} ) = @1"));
+            Assert.That(Render(dbinfo, r => DB.Predicate<Operands>(x => x.A == 2 || x.B == 1).Bool), Is.EqualTo($"{a} = @1 OR {b} = @2"));
+        });
+    }
+
+    [TestCase(CastType.Date)]
+    [TestCase(CastType.DateTime)]
+    [TestCase(CastType.Year)]
+    [TestCase(CastType.Month)]
+    [TestCase(CastType.DayOfMonth)]
+    [TestCase(CastType.Hour)]
+    [TestCase(CastType.Minute)]
+    [TestCase(CastType.Second)]
+    [TestCase(CastType.DayOfYear)]
+    [TestCase(CastType.DayOfWeek)]
+    [TestCase(CastType.WeekOfYear)]
+    [Parallelizable]
+    public void Visit_CompoundDateCastArgumentOnSqlite_ParenthesizesArgument(CastType type) {
+        OperationPreparator preparator = new();
+        Expression<Func<Operands, object>> cast = r => DB.Cast(r.A - r.B, type);
+
+        CriteriaVisitor.GetCriteriaText(cast, EntityDescriptor.Create, new SQLiteInfo(), preparator);
+
+        Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Does.Contain("( [a] - [b] ) /10000000"));
+    }
+
+    [TestCase(CastType.Date)]
+    [TestCase(CastType.DateTime)]
+    [TestCase(CastType.Year)]
+    [TestCase(CastType.Month)]
+    [TestCase(CastType.DayOfMonth)]
+    [TestCase(CastType.Hour)]
+    [TestCase(CastType.Minute)]
+    [TestCase(CastType.Second)]
+    [TestCase(CastType.DayOfYear)]
+    [TestCase(CastType.DayOfWeek)]
+    [TestCase(CastType.WeekOfYear)]
+    [Parallelizable]
+    public void Append_DateCastOfTokenOnSqlite_ParenthesizesToken(CastType type) {
+        OperationPreparator preparator = new();
+        IDBField cast = DB.Cast(DB.Property<Operands>(r => r.A - r.B), type);
+
+        new SQLiteInfo().Append(cast, preparator, EntityDescriptor.Create);
+
+        Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Does.Contain("( [a] - [b] ) /10000000"));
+    }
+
     static string RenderAssignment(IDBInfo dbinfo, Expression<Func<Operands, bool>> setter) {
         OperationPreparator preparator = new();
         CriteriaVisitor.GetAssignmentText(setter, EntityDescriptor.Create, dbinfo, preparator);
@@ -150,6 +220,8 @@ public class OperandGroupingSqlTests {
             yield return Case("NegatedAssignedValue", r => r.Flag == !(r.Flag && r.Other) == r.Flag, "[flag] = NOT ( [flag] AND [other] ) = [flag]");
             yield return Case("NullComparisonValue", r => r.Flag == (r.Name == null) == r.Other, "[flag] = [name] = NULL = [other]");
             yield return Case("RightDifference", r => r.A == r.B - (r.C - 1) == r.Flag, "[a] = [b] - [c] - @1 = [flag]");
+            yield return Case("NegationInsideToken", r => r.A == DB.Property<Operands>(x => -(x.B - x.C)).Int32 == r.Flag, "[a] = - ( [b] - [c] ) = [flag]");
+            yield return Case("ComplementInsideToken", r => r.A == DB.Property<Operands>(x => ~(x.B - x.C)).Int32 == r.Flag, "[a] = ~ ( [b] - [c] ) = [flag]");
             yield return Case("In", r => r.Flag == r.A.In(numbers) == r.Other, "[flag] = [a] IN( @1 , @2 ) = [other]");
             yield return Case("Like", r => r.Flag == r.Name.Like("a%") == r.Other, "[flag] = [name] LIKE @1 = [other]");
             yield return Case("ConvertedAssignment", r => r.Flag == r.Other == r.Maybe, "[flag] = [other] = [maybe]");
