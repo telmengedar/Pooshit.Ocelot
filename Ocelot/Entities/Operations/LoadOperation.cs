@@ -113,6 +113,8 @@ public class LoadOperation<T> : IDatabaseOperation {
         distinct = origin.distinct;
         alias = origin.alias;
         expressions.AddRange(origin.expressions);
+        unions.AddRange(origin.unions);
+        from = origin.from;
     }
 
     /// <summary>
@@ -1100,6 +1102,8 @@ public class LoadOperation : ILoadOperation {
         distinct = origin.distinct;
         alias = origin.alias;
         expressions.AddRange(origin.expressions);
+        unions.AddRange(origin.unions);
+        from = origin.from;
     }
 
     /// <summary>
