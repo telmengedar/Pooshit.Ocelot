@@ -69,6 +69,16 @@ public class CriteriaVisitor : ExpressionVisitor {
     /// <param name="preparator">operation to modify</param>
     /// <param name="aliases">alias to use for properties</param>
     public static void GetCriteriaText(Expression expression, Func<Type, EntityDescriptor> descriptorgetter, IDBInfo dbinfo, IOperationPreparator preparator, params string[] aliases) {
+        if(expression is ConjunctionExpression conjunction) {
+            for(int i = 0; i < conjunction.Predicates.Length; ++i) {
+                if(i > 0)
+                    preparator.AppendText("AND");
+                preparator.AppendText("(");
+                GetCriteriaText(conjunction.Predicates[i], descriptorgetter, dbinfo, preparator, aliases);
+                preparator.AppendText(")");
+            }
+            return;
+        }
 
         CriteriaVisitor visitor = new(descriptorgetter, preparator, dbinfo, true, GetParameterAliases(expression as LambdaExpression, aliases).ToArray());
         visitor.Visit(expression);
