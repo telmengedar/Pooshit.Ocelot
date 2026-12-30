@@ -731,13 +731,14 @@ public abstract class DBInfo : IDBInfo {
         }
         else preparator.AppendText(descriptorgetter(join.Type).TableName);
 
-        if (!string.IsNullOrEmpty(join.Alias))
-            preparator.AppendText("AS").AppendText(IdentifierGuard.Simple(join.Alias, "alias"));
+        string joinAlias = string.IsNullOrEmpty(join.Alias) ? null : join.Alias;
+        if (joinAlias != null)
+            preparator.AppendText("AS").AppendText(IdentifierGuard.Simple(joinAlias, "alias"));
 
         if (join.JoinType == JoinOp.CrossLateral || join.JoinType == JoinOp.LeftLateral) {
             if (join.Criterias != null) {
                 preparator.AppendText("ON");
-                CriteriaVisitor.GetCriteriaText(join.Criterias, descriptorgetter, this, preparator, outerAlias, join.Alias);
+                CriteriaVisitor.GetCriteriaText(join.Criterias, descriptorgetter, this, preparator, outerAlias, joinAlias);
             }
             else {
                 preparator.AppendText("ON TRUE");
@@ -745,7 +746,10 @@ public abstract class DBInfo : IDBInfo {
         }
         else {
             preparator.AppendText("ON");
-            CriteriaVisitor.GetCriteriaText(join.Criterias, descriptorgetter, this, preparator, outerAlias, join.Alias);
+            string[] aliases = join.Operation == null && join.Criterias is LambdaExpression { Parameters.Count: 1 }
+                ? [joinAlias ?? descriptorgetter(join.Type).TableName]
+                : [outerAlias, joinAlias];
+            CriteriaVisitor.GetCriteriaText(join.Criterias, descriptorgetter, this, preparator, aliases);
         }
     }
 }
