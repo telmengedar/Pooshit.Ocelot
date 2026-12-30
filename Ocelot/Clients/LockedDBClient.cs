@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Pooshit.Ocelot.Info;
@@ -135,17 +136,12 @@ public class LockedDBClient : ADbClient {
 
     /// <inheritdoc />
     public override IAsyncEnumerable<object> SetAsync(Transaction transaction, string query, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        if(transaction == null) {
-            connectionlock.Wait(cancellationToken);
-            try {
-                return baseclient.SetAsync(null, query, parameters, cancellationToken);
-            }
-            finally {
-                connectionlock.Release();
-            }
-        }
+        IAsyncEnumerable<object> set = baseclient.SetAsync(transaction, query, parameters, cancellationToken);
+        if(transaction != null)
+            return set;
 
-        return baseclient.SetAsync(transaction, query, parameters, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return EnumerateAfter(PassConnectionLock(cancellationToken), set, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -260,17 +256,24 @@ public class LockedDBClient : ADbClient {
 
     /// <inheritdoc />
     public override IAsyncEnumerable<object> SetPreparedAsync(Transaction transaction, string query, IEnumerable<object> parameters, CancellationToken cancellationToken) {
-        if(transaction == null) {
-            connectionlock.Wait(cancellationToken);
-            try {
-                return baseclient.SetPreparedAsync(null, query, parameters, cancellationToken);
-            }
-            finally {
-                connectionlock.Release();
-            }
-        }
+        IAsyncEnumerable<object> set = baseclient.SetPreparedAsync(transaction, query, parameters, cancellationToken);
+        if(transaction != null)
+            return set;
 
-        return baseclient.SetPreparedAsync(transaction, query, parameters, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return EnumerateAfter(PassConnectionLock(cancellationToken), set, cancellationToken);
+    }
+
+    async Task PassConnectionLock(CancellationToken cancellationToken) {
+        await connectionlock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        connectionlock.Release();
+    }
+
+    static async IAsyncEnumerable<object> EnumerateAfter(Task turn, IAsyncEnumerable<object> set, [EnumeratorCancellation] CancellationToken cancellationToken) {
+        await turn;
+
+        await foreach (object item in set.WithCancellation(cancellationToken))
+            yield return item;
     }
 
     /// <inheritdoc />
