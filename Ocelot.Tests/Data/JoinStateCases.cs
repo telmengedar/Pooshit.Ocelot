@@ -104,6 +104,9 @@ public static class JoinStateCases {
     /// <summary>
     /// typed load with From and Union specified ahead of the join call
     /// </summary>
+    /// <param name="entitymanager">entity manager creating the loads</param>
+    /// <param name="join">join call to apply to the typed load operation</param>
+    /// <returns>typed load operation carrying the join, From and Union</returns>
     public static LoadOperation<UnionA> SpecifiedBeforeJoin(IEntityManager entitymanager, Func<IEntityManager, LoadOperation<UnionA>, LoadOperation<UnionA>> join) {
         return join(entitymanager, entitymanager.Load<UnionA>(a => a.Name).From(Source(entitymanager)).Union(Appended(entitymanager)));
     }
@@ -111,6 +114,9 @@ public static class JoinStateCases {
     /// <summary>
     /// typed load with From and Union specified after the join call
     /// </summary>
+    /// <param name="entitymanager">entity manager creating the loads</param>
+    /// <param name="join">join call to apply to the typed load operation</param>
+    /// <returns>typed load operation carrying the join, From and Union</returns>
     public static LoadOperation<UnionA> SpecifiedAfterJoin(IEntityManager entitymanager, Func<IEntityManager, LoadOperation<UnionA>, LoadOperation<UnionA>> join) {
         return join(entitymanager, entitymanager.Load<UnionA>(a => a.Name)).From(Source(entitymanager)).Union(Appended(entitymanager));
     }
@@ -118,6 +124,9 @@ public static class JoinStateCases {
     /// <summary>
     /// untyped load with From and Union specified ahead of the join call
     /// </summary>
+    /// <param name="entitymanager">entity manager creating the loads</param>
+    /// <param name="join">join call to apply to the untyped load operation</param>
+    /// <returns>untyped load operation carrying the join, From and Union</returns>
     public static ILoadOperation SpecifiedBeforeJoin(IEntityManager entitymanager, Func<IEntityManager, LoadOperation, ILoadOperation> join) {
         LoadOperation operation = entitymanager.Load(DB.Property<UnionA>(a => a.Name, "t")).From(Source(entitymanager));
         operation.Union(Appended(entitymanager));
@@ -127,6 +136,9 @@ public static class JoinStateCases {
     /// <summary>
     /// untyped load with From and Union specified after the join call
     /// </summary>
+    /// <param name="entitymanager">entity manager creating the loads</param>
+    /// <param name="join">join call to apply to the untyped load operation</param>
+    /// <returns>untyped load operation carrying the join, From and Union</returns>
     public static ILoadOperation SpecifiedAfterJoin(IEntityManager entitymanager, Func<IEntityManager, LoadOperation, ILoadOperation> join) {
         LoadOperation joined = (LoadOperation)join(entitymanager, entitymanager.Load(DB.Property<UnionA>(a => a.Name, "t")));
         return joined.From(Source(entitymanager)).Union(Appended(entitymanager));
