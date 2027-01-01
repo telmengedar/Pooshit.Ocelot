@@ -1162,6 +1162,7 @@ public class PostgreInfo : DBInfo {
     public override void CreateIndexTypeFragment(StringBuilder commandBuilder, string type) {
         if (string.IsNullOrEmpty(type))
             return;
+        IdentifierGuard.Simple(type, "index type");
         commandBuilder.Append(" USING ").Append(type);
     }
 }

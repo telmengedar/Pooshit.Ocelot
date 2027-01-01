@@ -255,6 +255,21 @@ entitymanager.Load<Entity>(e=>e.Name).ExecuteSet<string>();
 entitymanager.Load<Entity>(DBFunction.Count).ExecuteScalar<long>();
 ```
 
+### Null in filters
+A **literal** null on the right side means what it means in C#: `r.X == null` renders `IS NULL`, `r.X != null` renders `IS NOT NULL`.
+A **captured** value that is null never matches: `r.X == value` renders `= NULL` and `r.X != value` renders `<> NULL`, both select no row (a delete or update touches nothing). A null on the left side (`null == r.X`) never matches either.
+To match null rows when the value is null, choose the predicate before the query:
+
+```csharp
+Expression<Func<Job, bool>> filter = value == null ? r => r.X == null : r => r.X == value;
+```
+
+To say on purpose that a null value selects nothing, test it in the filter:
+
+```csharp
+r => value != null && r.X == value
+```
+
 ### Lateral joins
 
 `LateralJoin` and `LeftLateralJoin` let you join a correlated subquery that is evaluated once per outer row. This is the natural SQL shape for top-N-per-group queries and other patterns where the inner query depends on outer columns.
