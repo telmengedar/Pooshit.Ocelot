@@ -533,11 +533,16 @@ public class CriteriaVisitor : ExpressionVisitor {
 
         AppendValueRemainder();
         remainder = ExpressionType.Default;
-        bool isBoolean = node.Operand.Type == typeof(bool);
+        bool isBoolean = node.Operand.Type == typeof(bool) || node.Operand.Type == typeof(bool?) && dbInfo is not DBInfo { ComplementNegatesBoolean: true };
         bool negatesInChain = isBoolean && node.NodeType == ExpressionType.Not && operations.TryPeek(out (ExpressionType Operation, bool IsBoolean, bool IsRight) enclosing) && enclosing == chainPosition;
         if(isChainedAssignment || negatesInChain) {
+            bool groupsNegation = isBoolean && node.Operand.Type == typeof(bool?);
+            if(groupsNegation)
+                preparator.AppendText("(");
             AddOperant(node.NodeType, isBoolean);
             Visit(node.Operand);
+            if(groupsNegation)
+                preparator.AppendText(")");
             return node;
         }
 
