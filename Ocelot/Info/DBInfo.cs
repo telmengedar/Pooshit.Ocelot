@@ -132,6 +132,9 @@ public abstract class DBInfo : IDBInfo {
     public abstract string LikeTerm { get; }
 
     /// <inheritdoc />
+    public virtual string ExclusiveOrTerm => "^";
+
+    /// <inheritdoc />
     public virtual bool PreparationSupported => false;
 
     /// <inheritdoc />

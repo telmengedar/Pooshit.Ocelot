@@ -26,7 +26,7 @@ namespace Pooshit.Ocelot.Tokens.Operations {
             this.rhs = rhs;
         }
 
-        void AppendOperand(IOperationPreparator preparator) {
+        void AppendOperand(IDBInfo dbinfo, IOperationPreparator preparator) {
             switch (op) {
                 case Operand.Not:
                     preparator.AppendText("!");
@@ -77,7 +77,7 @@ namespace Pooshit.Ocelot.Tokens.Operations {
                     preparator.AppendText("|");
                     break;
                 case Operand.ExclusiveOr:
-                    preparator.AppendText("^");
+                    preparator.AppendText(dbinfo.ExclusiveOrTerm);
                     break;
                 case Operand.AndAlso:
                     preparator.AppendText("AND");
@@ -132,7 +132,7 @@ namespace Pooshit.Ocelot.Tokens.Operations {
             if (lhs != null)
                 AppendGrouped(lhs, true, dbinfo, preparator, models, tablealias);
 
-            AppendOperand(preparator);
+            AppendOperand(dbinfo, preparator);
 
             if (rhs != null)
                 AppendGrouped(rhs, false, dbinfo, preparator, models, tablealias);
