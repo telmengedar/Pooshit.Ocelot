@@ -152,7 +152,7 @@ public class CriteriaVisitor : ExpressionVisitor {
             case ExpressionType.OrElse:
                 return "OR";
             case ExpressionType.ExclusiveOr:
-                return "^";
+                return dbInfo.ExclusiveOrTerm;
             case ExpressionType.Add:
                 return "+";
             case ExpressionType.Negate:

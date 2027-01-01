@@ -35,7 +35,7 @@ public class OperationTokenGroupingTests {
 
         string command = load.Where(token).Prepare().CommandText;
 
-        Assert.That(command.Replace(" ", "").Replace("[", "").Replace("]", "").Replace(info.ColumnIndicator, ""), Does.EndWith("WHERE(a|b)&(c<<(d^e))"));
+        Assert.That(command.Replace(" ", "").Replace("[", "").Replace("]", "").Replace(info.ColumnIndicator, ""), Does.EndWith($"WHERE(a|b)&(c<<(d{info.ExclusiveOrTerm}e))"));
     }
 
     [TestCase(CriteriaOperator.AND, "AND")]

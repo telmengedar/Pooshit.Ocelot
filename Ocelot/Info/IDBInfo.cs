@@ -46,6 +46,11 @@ public interface IDBInfo {
     string LikeTerm { get; }
 
     /// <summary>
+    /// operator used for bitwise exclusive or
+    /// </summary>
+    string ExclusiveOrTerm => "^";
+
+    /// <summary>
     /// determines whether the provider supports prepared statements
     /// </summary>
     bool PreparationSupported { get; }

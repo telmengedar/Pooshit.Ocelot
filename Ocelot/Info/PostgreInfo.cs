@@ -402,6 +402,9 @@ public class PostgreInfo : DBInfo {
     /// </summary>
     public override string LikeTerm => "ILIKE";
 
+    /// <inheritdoc />
+    public override string ExclusiveOrTerm => "#";
+
     /// <summary>
     /// method used to create a replace function
     /// </summary>
