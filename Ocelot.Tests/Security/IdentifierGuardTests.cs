@@ -1,6 +1,9 @@
 using NUnit.Framework;
+using Pooshit.Ocelot.Entities;
 using Pooshit.Ocelot.Errors;
 using Pooshit.Ocelot.Info;
+using Pooshit.Ocelot.Schemas;
+using Pooshit.Ocelot.Tests.Data;
 
 namespace Pooshit.Ocelot.Tests.Security;
 
@@ -140,5 +143,88 @@ public class IdentifierGuardTests {
     [Parallelizable]
     public void TypeTokenRejects(string value) {
         Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.TypeToken(value, "column type"));
+    }
+
+    [TestCase("apikey")]
+    [TestCase("information_schema.columns")]
+    [Parallelizable]
+    public void Qualified_TrailingLineFeed_Throws(string value) {
+        Assert.That(IdentifierGuard.Qualified(value, "table"), Is.EqualTo(value));
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.Qualified(value + "\n", "table"));
+    }
+
+    [Test, Parallelizable]
+    public void Simple_TrailingLineFeed_Throws() {
+        Assert.That(IdentifierGuard.Simple("apikey", "column"), Is.EqualTo("apikey"));
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.Simple("apikey\n", "column"));
+    }
+
+    [TestCase("TEXT")]
+    [TestCase("DOUBLE PRECISION")]
+    [TestCase("VARCHAR(255)")]
+    [TestCase("real[]")]
+    [Parallelizable]
+    public void TypeToken_TrailingLineFeed_Throws(string value) {
+        Assert.That(IdentifierGuard.TypeToken(value, "column type"), Is.EqualTo(value));
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.TypeToken(value + "\n", "column type"));
+    }
+
+    [TestCase("0", false)]
+    [TestCase("true", false)]
+    [TestCase("none", true)]
+    [Parallelizable]
+    public void DefaultLiteral_TrailingLineFeed_Throws(string text, bool quoted) {
+        Assert.That(IdentifierGuard.DefaultLiteral(text, quoted, "default value"), Is.EqualTo(text));
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.DefaultLiteral(text + "\n", quoted, "default value"));
+    }
+
+    [Test, Parallelizable]
+    public void Default_TrailingLineFeed_Throws() {
+        Assert.That(IdentifierGuard.Default("none"), Is.EqualTo("none"));
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.Default("none\n"));
+    }
+
+    [TestCase("a\n", "TEXT", "none")]
+    [TestCase("a", "TEXT\n", "none")]
+    [TestCase("a", "TEXT", "none\n")]
+    [Parallelizable]
+    public void Column_TrailingLineFeed_Throws(string name, string type, string defaultValue) {
+        ColumnDescriptor column = new(name, type) { DefaultValue = defaultValue };
+
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.Column(column));
+    }
+
+    [TestCase("i\n", "btree", "a")]
+    [TestCase("i", "btree\n", "a")]
+    [TestCase("i", "btree", "a\n")]
+    [Parallelizable]
+    public void Index_TrailingLineFeed_Throws(string name, string type, string column) {
+        IndexDescriptor index = new(name, [column], type);
+
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.Index(index));
+    }
+
+    [TestCase("u\n", "a")]
+    [TestCase("u", "a\n")]
+    [Parallelizable]
+    public void Unique_TrailingLineFeed_Throws(string name, string column) {
+        UniqueDescriptor unique = new(name, [column]);
+
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.Unique(unique));
+    }
+
+    [Test, Parallelizable]
+    public void TableModel_TrailingLineFeed_Throws() {
+        Assert.DoesNotThrow(() => IdentifierGuard.TableModel("apikey", null, null, null));
+        Assert.Throws<InvalidIdentifierException>(() => IdentifierGuard.TableModel("apikey\n", null, null, null));
+    }
+
+    [Test, Parallelizable]
+    public void LoadData_TrailingLineFeed_Throws() {
+        EntityManager entityManager = new(TestData.CreateDatabaseAccess());
+
+        InvalidIdentifierException exception = Assert.Throws<InvalidIdentifierException>(() => entityManager.LoadData("apikey\n").Prepare());
+
+        Assert.That(exception.Value, Is.EqualTo("apikey\n"));
     }
 }

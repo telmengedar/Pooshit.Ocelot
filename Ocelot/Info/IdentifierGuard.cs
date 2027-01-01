@@ -11,10 +11,10 @@ namespace Pooshit.Ocelot.Info;
 /// validates caller-supplied sql identifiers at the point where they become command text
 /// </summary>
 public static class IdentifierGuard {
-    static readonly Regex simplePattern = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
-    static readonly Regex qualifiedPattern = new(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", RegexOptions.Compiled);
-    static readonly Regex bareLiteralPattern = new("^[A-Za-z0-9_.+-]+$", RegexOptions.Compiled);
-    static readonly Regex typeTokenPattern = new(@"^[A-Za-z_][A-Za-z0-9_]*( [A-Za-z_][A-Za-z0-9_]*)*(\([0-9]+(, ?[0-9]+)*\))?(\[[0-9]*\])?$", RegexOptions.Compiled);
+    static readonly Regex simplePattern = new(@"^[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.Compiled);
+    static readonly Regex qualifiedPattern = new(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z", RegexOptions.Compiled);
+    static readonly Regex bareLiteralPattern = new(@"^[A-Za-z0-9_.+-]+\z", RegexOptions.Compiled);
+    static readonly Regex typeTokenPattern = new(@"^[A-Za-z_][A-Za-z0-9_]*( [A-Za-z_][A-Za-z0-9_]*)*(\([0-9]+(, ?[0-9]+)*\))?(\[[0-9]*\])?\z", RegexOptions.Compiled);
 
     /// <summary>
     /// validates a single unqualified identifier (column, alias, index, constraint, index type)
