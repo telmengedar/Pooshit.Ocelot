@@ -478,7 +478,7 @@ public abstract class DBInfo : IDBInfo {
                         if (methodCall.Arguments[argumentIndex] is not ConstantExpression { Value: null }) {
                             operation.AppendText("ORDER BY");
                             visitor.Visit(methodCall.Arguments[argumentIndex++]);
-                            if (methodCall.Arguments[argumentIndex] is not ConstantExpression { Value: true })
+                            if (!(bool)ExpressionAnalysis.Evaluate(methodCall.Arguments[argumentIndex]))
                                 operation.AppendText("DESC");
                         }
 
