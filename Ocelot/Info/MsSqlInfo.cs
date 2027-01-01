@@ -73,6 +73,9 @@ public class MsSqlInfo : DBInfo {
         }
     }
 
+    /// <inheritdoc />
+    internal override bool ComplementNegatesBoolean => true;
+
     /// <summary>
     /// character used for parameters
     /// </summary>

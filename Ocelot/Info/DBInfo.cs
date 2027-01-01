@@ -278,6 +278,11 @@ public abstract class DBInfo : IDBInfo {
     /// <inheritdoc />
     public virtual bool SupportsArrayParameters => false;
 
+    /// <summary>
+    /// determines whether the complement operator negates a boolean value of the database
+    /// </summary>
+    internal virtual bool ComplementNegatesBoolean => false;
+
     /// <inheritdoc />
     public virtual void DropView(IDBClient client, ViewDescriptor view) {
         IdentifierGuard.Qualified(view.Name, "table");
