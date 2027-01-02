@@ -191,7 +191,7 @@ public class SchemaService : ISchemaService {
     }
 
     async Task UpdateIndices(IDBClient client, TableSchema newschema, ConstraintDifference constraints, Transaction transaction) {
-        List<string> obsolete = constraints.ObsoleteIndices.Where(i => IsLowercase(i.Name) && IsDroppable(client.DBInfo.GetStoredIndexName(newschema.Name, i.Name)) && i.Columns.All(c => newschema.Columns.Any(col => col.Name == c)))
+        List<string> obsolete = constraints.ObsoleteIndices.Where(i => !i.IsPartial && IsLowercase(i.Name) && IsDroppable(client.DBInfo.GetStoredIndexName(newschema.Name, i.Name)) && i.Columns.All(c => newschema.Columns.Any(col => col.Name == c)))
                                            .Select(i => i.Name)
                                            .ToList();
 
