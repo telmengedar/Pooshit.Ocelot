@@ -130,6 +130,8 @@ namespace Pooshit.Ocelot.Entities.Schema {
         }
 
         void RecreateTable(IDBClient client, TableDescriptor olddescriptor, EntityDescriptor newdescriptor) {
+            IdentifierGuard.Qualified(olddescriptor.Name, "table");
+
             string appendix = "_original";
 
             using Transaction transaction = client.Transaction();

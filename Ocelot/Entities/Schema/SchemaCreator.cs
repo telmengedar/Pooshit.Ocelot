@@ -6,6 +6,7 @@ using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Entities.Attributes;
 using Pooshit.Ocelot.Entities.Descriptors;
 using Pooshit.Ocelot.Entities.Operations.Prepared;
+using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Schemas;
 
 namespace Pooshit.Ocelot.Entities.Schema; 
@@ -95,7 +96,8 @@ public class SchemaCreator {
     public void CreateIndices(IDBClient client, string table, IEnumerable<IndexDescriptor> indices, Transaction transaction = null) {
         StringBuilder commandbuilder = new();
         foreach(IndexDescriptor indexdescriptor in indices) {
-            string indexname = $"idx_{table}_{indexdescriptor.Name}";
+            IdentifierGuard.Qualified(table, "table");
+            string indexname = IdentifierGuard.Simple($"idx_{table}_{indexdescriptor.Name}", "index");
             commandbuilder.Append("DROP INDEX IF EXISTS ").Append(indexname).AppendLine(";");
             commandbuilder.Append("CREATE INDEX ").Append(indexname).Append(" ON ").Append(table).Append(" (");
             bool firstindicator = true;
