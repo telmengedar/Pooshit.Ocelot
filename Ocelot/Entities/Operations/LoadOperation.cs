@@ -582,7 +582,7 @@ public class LoadOperation<T> : IDatabaseOperation {
     /// </summary>
     /// <param name="windowedAggregate">the windowed aggregate to inject (e.g. <c>DB.CountOver()</c>, <c>DB.MaxOver(...)</c>)</param>
     /// <param name="cancellationToken">token used to cancel the operation</param>
-    /// <returns>windowed result containing items and the aggregate value</returns>
+    /// <returns>windowed result containing items and the aggregate value; on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed</returns>
     public Task<WindowResult<T, TWindow>> ExecuteWindowedAsync<TWindow>(WindowedAggregate windowedAggregate, CancellationToken cancellationToken = default) {
         return ExecuteWindowedAsync<TWindow>(null, windowedAggregate, cancellationToken);
     }
@@ -594,7 +594,7 @@ public class LoadOperation<T> : IDatabaseOperation {
     /// <param name="transaction">transaction to use (optional)</param>
     /// <param name="windowedAggregate">the windowed aggregate to inject (e.g. <c>DB.CountOver()</c>, <c>DB.MaxOver(...)</c>)</param>
     /// <param name="cancellationToken">token used to cancel the operation</param>
-    /// <returns>windowed result containing items and the aggregate value</returns>
+    /// <returns>windowed result containing items and the aggregate value; on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed</returns>
     public Task<WindowResult<T, TWindow>> ExecuteWindowedAsync<TWindow>(Transaction transaction, WindowedAggregate windowedAggregate, CancellationToken cancellationToken = default) {
         return Prepare(false).ExecuteWindowedAsync<TWindow>(transaction, windowedAggregate, cancellationToken);
     }
@@ -606,7 +606,7 @@ public class LoadOperation<T> : IDatabaseOperation {
     /// <param name="limit">number of rows to return (must be &gt;= 0)</param>
     /// <param name="offset">number of rows to skip (must be &gt;= 0)</param>
     /// <param name="cancellationToken">token used to cancel the operation</param>
-    /// <returns>paged result containing page items and total row count</returns>
+    /// <returns>paged result containing page items and total row count; on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed</returns>
     public Task<WindowResult<T, long>> ExecutePagedAsync(int limit, int offset, CancellationToken cancellationToken = default) {
         return ExecutePagedAsync(null, limit, offset, cancellationToken);
     }
@@ -619,7 +619,7 @@ public class LoadOperation<T> : IDatabaseOperation {
     /// <param name="limit">number of rows to return (must be &gt;= 0)</param>
     /// <param name="offset">number of rows to skip (must be &gt;= 0)</param>
     /// <param name="cancellationToken">token used to cancel the operation</param>
-    /// <returns>paged result containing page items and total row count</returns>
+    /// <returns>paged result containing page items and total row count; on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed</returns>
     public Task<WindowResult<T, long>> ExecutePagedAsync(Transaction transaction, int limit, int offset, CancellationToken cancellationToken = default) {
         if (limit < 0) throw new ArgumentOutOfRangeException(nameof(limit), "limit must be >= 0");
         if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset), "offset must be >= 0");

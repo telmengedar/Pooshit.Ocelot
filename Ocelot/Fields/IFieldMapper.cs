@@ -136,7 +136,8 @@ public interface IFieldMapper<TModel> {
 	/// <param name="fields">expected fields in rows (optional; uses all mapper fields if empty)</param>
 	/// <returns>
 	/// a <see cref="WindowResult{TModel,TWindow}"/> whose <see cref="WindowResult{TModel,TWindow}.WindowValue"/>
-	/// resolves without a second SQL round trip
+	/// resolves without a second SQL round trip;
+	/// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
 	/// </returns>
 	Task<WindowResult<TModel, TWindow>> WindowedFromOperation<TWindow>(LoadOperation<TModel> operation, WindowedAggregate windowedAggregate, CancellationToken cancellationToken = default, params string[] fields);
 
@@ -151,7 +152,8 @@ public interface IFieldMapper<TModel> {
 	/// <param name="fields">expected fields in rows (optional; uses all mapper fields if empty)</param>
 	/// <returns>
 	/// a <see cref="WindowResult{TModel,TWindow}"/> whose <see cref="WindowResult{TModel,TWindow}.WindowValue"/>
-	/// resolves without a second SQL round trip
+	/// resolves without a second SQL round trip;
+	/// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
 	/// </returns>
 	Task<WindowResult<TModel, TWindow>> WindowedFromOperation<TWindow, TLoad>(LoadOperation<TLoad> operation, WindowedAggregate windowedAggregate, CancellationToken cancellationToken = default, params string[] fields);
 
@@ -166,7 +168,8 @@ public interface IFieldMapper<TModel> {
 	/// <param name="fields">expected fields in rows (optional; uses all mapper fields if empty)</param>
 	/// <returns>
 	/// a <see cref="WindowResult{TModel,long}"/> whose <see cref="WindowResult{TModel,long}.WindowValue"/>
-	/// resolves to the total unfiltered row count
+	/// resolves to the total unfiltered row count;
+	/// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
 	/// </returns>
 	Task<WindowResult<TModel, long>> PagedFromOperation(LoadOperation<TModel> operation, int limit, int offset, CancellationToken cancellationToken = default, params string[] fields);
 
@@ -182,7 +185,8 @@ public interface IFieldMapper<TModel> {
 	/// <param name="fields">expected fields in rows (optional; uses all mapper fields if empty)</param>
 	/// <returns>
 	/// a <see cref="WindowResult{TModel,long}"/> whose <see cref="WindowResult{TModel,long}.WindowValue"/>
-	/// resolves to the total unfiltered row count
+	/// resolves to the total unfiltered row count;
+	/// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
 	/// </returns>
 	Task<WindowResult<TModel, long>> PagedFromOperation<TLoad>(LoadOperation<TLoad> operation, int limit, int offset, CancellationToken cancellationToken = default, params string[] fields);
 
