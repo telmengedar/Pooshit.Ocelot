@@ -51,9 +51,16 @@ namespace Pooshit.Ocelot.Clients {
         /// get the associated connection and opens it if it is not open
         /// </summary>
         /// <returns>connection</returns>
-        public async Task<IConnection> ConnectAsync() {
+        public Task<IConnection> ConnectAsync() => ConnectAsync(CancellationToken.None);
+
+        /// <summary>
+        /// get the associated connection and opens it if it is not open
+        /// </summary>
+        /// <param name="cancellationToken">token which cancels opening the connection</param>
+        /// <returns>connection</returns>
+        internal async Task<IConnection> ConnectAsync(CancellationToken cancellationToken) {
             if(connection.Connection.State != ConnectionState.Open)
-                await connection.Connection.OpenAsync();
+                await connection.Connection.OpenAsync(cancellationToken);
             return connection;
         }
 

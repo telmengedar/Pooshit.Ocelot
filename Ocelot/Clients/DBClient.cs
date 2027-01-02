@@ -16,25 +16,27 @@ namespace Pooshit.Ocelot.Clients;
 /// client to execute database commands
 /// </summary>
 public class DBClient : ADbClient {
+    readonly ConnectionProvider connectionProvider;
+
     /// <summary>
     /// creates a new <see cref="DBClient" />
     /// </summary>
-    /// <param name="connectionprovider">provides connection to database</param>
-    /// <param name="dbinfo">information for database statements</param>
-    internal DBClient(IConnectionProvider connectionprovider, IDBInfo dbinfo) {
-        Connection = connectionprovider;
-        DBInfo = dbinfo;
+    /// <param name="connectionProvider">provides connection to database</param>
+    /// <param name="dbInfo">information for database statements</param>
+    internal DBClient(ConnectionProvider connectionProvider, IDBInfo dbInfo) {
+        this.connectionProvider = connectionProvider;
+        DBInfo = dbInfo;
     }
 
     /// <inheritdoc />
     public override IDBInfo DBInfo { get; }
 
     /// <inheritdoc />
-    public override IConnectionProvider Connection { get; }
+    public override IConnectionProvider Connection => connectionProvider;
 
     IConnection Connect(Transaction transaction) => transaction?.Connect() ?? Connection.Connect();
 
-    Task<IConnection> ConnectAsync(Transaction transaction) => transaction?.ConnectAsync() ?? Connection.ConnectAsync();
+    Task<IConnection> ConnectAsync(Transaction transaction, CancellationToken cancellationToken) => transaction?.ConnectAsync(cancellationToken) ?? connectionProvider.ConnectAsync(cancellationToken);
 
     /// <inheritdoc />
     public override Transaction Transaction() => new(DBInfo, Connection.Connect(), null);
@@ -236,7 +238,8 @@ public class DBClient : ADbClient {
     }
 
     async Task<PreparedCommand> PrepareCommandAsync(Transaction transaction, string commandString, IEnumerable<object> parameters, bool prepare, CancellationToken cancellationToken) {
-        IConnection connection = await ConnectAsync(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+        IConnection connection = await ConnectAsync(transaction, cancellationToken);
         DbCommand command = null;
         try {
             command = connection.Connection.CreateCommand();
