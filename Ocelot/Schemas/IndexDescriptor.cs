@@ -40,6 +40,11 @@ namespace Pooshit.Ocelot.Schemas {
         /// </summary>
         public string[] Columns { get; set; }
 
+        /// <summary>
+        /// whether an index read by the PostgreSQL schema reader has a predicate; not used to create an index
+        /// </summary>
+        public bool IsPartial { get; set; }
+
         /// <inheritdocs/>
         bool Equals(IndexDescriptor other) {
             return Name.Equals(other.Name) && Columns.OrderBy(c => c).SequenceEqual(other.Columns.OrderBy(c => c));

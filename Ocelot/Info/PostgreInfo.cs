@@ -885,7 +885,9 @@ public class PostgreInfo : DBInfo {
             uniques.Add(new(index.Name, columnnames));
         }
         else if(index.Name.StartsWith(indexPrefix, StringComparison.Ordinal))
-            indices.Add(new(index.Name.Substring(indexPrefix.Length), columnnames, match.Groups["type"].Value));
+            indices.Add(new(index.Name.Substring(indexPrefix.Length), columnnames, match.Groups["type"].Value) {
+                IsPartial = index.Definition.Contains(" WHERE ")
+            });
     }
 
     /// <inheritdoc />
