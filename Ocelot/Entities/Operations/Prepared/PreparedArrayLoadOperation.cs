@@ -35,6 +35,15 @@ class PreparedArrayLoadOperation : PreparedLoadOperation {
     /// </summary>
     public Array[] ConstantArrayParameters { get; }
 
+    PreparedOperationData ExpandArrayParameters(object[] parameters) {
+        return PreparedOperationData.Create(DBClient,
+                                            CommandText,
+                                            ConstantParameters,
+                                            ConstantArrayParameters,
+                                            parameters.Where(p => p is not Array).ToArray(),
+                                            parameters.OfType<Array>().ToArray());
+    }
+
     /// <summary>
     /// executes the statement
     /// </summary>
@@ -42,12 +51,7 @@ class PreparedArrayLoadOperation : PreparedLoadOperation {
     /// <param name="parameters">parameters for execution</param>
     /// <returns>data table containing results</returns>
     public override DataTable Execute(Transaction transaction, params object[] parameters) {
-        PreparedOperationData operation = PreparedOperationData.Create(DBClient,
-                                                                       CommandText,
-                                                                       ConstantParameters,
-                                                                       ConstantArrayParameters,
-                                                                       parameters.Where(p => !(p is Array)).ToArray(),
-                                                                       parameters.OfType<Array>().ToArray());
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
         return DBClient.Query(transaction, operation.Command, operation.Parameters);
     }
 
@@ -56,12 +60,7 @@ class PreparedArrayLoadOperation : PreparedLoadOperation {
     /// </summary>
     /// <returns>first value of the result set or default of TScalar</returns>
     public override TScalar ExecuteScalar<TScalar>(Transaction transaction, params object[] parameters) {
-        PreparedOperationData operation = PreparedOperationData.Create(DBClient,
-                                                                       CommandText,
-                                                                       ConstantParameters,
-                                                                       ConstantArrayParameters,
-                                                                       parameters.Where(p => !(p is Array)).ToArray(),
-                                                                       parameters.OfType<Array>().ToArray());
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
         return Converter.Convert<TScalar>(DBClient.Scalar(transaction, operation.Command, operation.Parameters), true);
     }
 
@@ -71,12 +70,7 @@ class PreparedArrayLoadOperation : PreparedLoadOperation {
     /// <typeparam name="TScalar">type of scalar to return</typeparam>
     /// <returns>values of first column of result set converted to TScalar</returns>
     public override IEnumerable<TScalar> ExecuteSet<TScalar>(Transaction transaction, params object[] parameters) {
-        PreparedOperationData operation = PreparedOperationData.Create(DBClient,
-                                                                       CommandText,
-                                                                       ConstantParameters,
-                                                                       ConstantArrayParameters,
-                                                                       parameters.Where(p => !(p is Array)).ToArray(),
-                                                                       parameters.OfType<Array>().ToArray());
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
         foreach (object value in DBClient.Set(transaction, operation.Command, operation.Parameters))
             yield return Converter.Convert<TScalar>(value, true);
     }
@@ -89,12 +83,7 @@ class PreparedArrayLoadOperation : PreparedLoadOperation {
     /// <returns>data table containing results</returns>
     public override Task<DataTable> ExecuteAsync(Transaction transaction, params object[] parameters)
     {
-        PreparedOperationData operation = PreparedOperationData.Create(DBClient,
-                                                                       CommandText,
-                                                                       ConstantParameters,
-                                                                       ConstantArrayParameters,
-                                                                       parameters.Where(p => !(p is Array)).ToArray(),
-                                                                       parameters.OfType<Array>().ToArray());
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
         return DBClient.QueryAsync(transaction, operation.Command, operation.Parameters);
     }
 
@@ -104,12 +93,7 @@ class PreparedArrayLoadOperation : PreparedLoadOperation {
     /// <returns>first value of the result set or default of TScalar</returns>
     public override async Task<TScalar> ExecuteScalarAsync<TScalar>(Transaction transaction, params object[] parameters)
     {
-        PreparedOperationData operation = PreparedOperationData.Create(DBClient,
-                                                                       CommandText,
-                                                                       ConstantParameters,
-                                                                       ConstantArrayParameters,
-                                                                       parameters.Where(p => p is not Array).ToArray(),
-                                                                       parameters.OfType<Array>().ToArray());
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
         return Converter.Convert<TScalar>(await DBClient.ScalarAsync(transaction, operation.Command, operation.Parameters), true);
     }
 
@@ -120,15 +104,22 @@ class PreparedArrayLoadOperation : PreparedLoadOperation {
     /// <returns>values of first column of result set converted to TScalar</returns>
     public override async IAsyncEnumerable<TScalar> ExecuteSetAsync<TScalar>(Transaction transaction, params object[] parameters)
     {
-        PreparedOperationData operation = PreparedOperationData.Create(DBClient,
-                                                                       CommandText,
-                                                                       ConstantParameters,
-                                                                       ConstantArrayParameters,
-                                                                       parameters.Where(p => p is not Array).ToArray(),
-                                                                       parameters.OfType<Array>().ToArray());
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
 
         await foreach (object item in DBClient.SetAsync(transaction, operation.Command, operation.Parameters))
             yield return Converter.Convert<TScalar>(item, true);
+    }
+
+    /// <inheritdoc />
+    public override Reader ExecuteReader(Transaction transaction, params object[] parameters) {
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
+        return DBClient.Reader(transaction, operation.Command, operation.Parameters);
+    }
+
+    /// <inheritdoc />
+    public override Task<Reader> ExecuteReaderAsync(Transaction transaction, params object[] parameters) {
+        PreparedOperationData operation = ExpandArrayParameters(parameters);
+        return DBClient.ReaderAsync(transaction, operation.Command, operation.Parameters);
     }
 }
 
