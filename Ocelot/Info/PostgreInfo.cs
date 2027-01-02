@@ -153,12 +153,14 @@ public class PostgreInfo : DBInfo {
                     case "Cast":
                         switch ((CastType)visitor.GetHost(methodCall.Arguments[1])) {
                             case CastType.Date:
+                                operation.AppendText("CAST(");
                                 visitor.Visit(methodCall.Arguments[0]);
-                                operation.AppendText("::date");
+                                operation.AppendText("AS date)");
                                 break;
                             case CastType.DateTime:
+                                operation.AppendText("CAST(");
                                 visitor.Visit(methodCall.Arguments[0]);
-                                operation.AppendText("::timestamp");
+                                operation.AppendText("AS timestamp)");
                                 break;
                             case CastType.Year:
                                 operation.AppendText("EXTRACT(YEAR FROM");
@@ -226,8 +228,9 @@ public class PostgreInfo : DBInfo {
                                 operation.AppendText(") * 10000000)");
                             break;
                             case CastType.Vector:
+                                operation.AppendText("CAST(");
                                 visitor.Visit(methodCall.Arguments[0]);
-                                operation.AppendText("::vector");
+                                operation.AppendText("AS vector)");
                             break;
                             default:
                                 throw new ArgumentException("Invalid cast target type");
@@ -258,12 +261,14 @@ public class PostgreInfo : DBInfo {
     void AppendCast(CastToken cast, IOperationPreparator preparator, Func<Type, EntityDescriptor> descriptorgetter, string tablealias) {
         switch (cast.Type) {
             case CastType.Date:
+                preparator.AppendText("CAST(");
                 Append(cast.Field, preparator, descriptorgetter, tablealias);
-                preparator.AppendText("::date");
+                preparator.AppendText("AS date)");
                 break;
             case CastType.DateTime:
+                preparator.AppendText("CAST(");
                 Append(cast.Field, preparator, descriptorgetter, tablealias);
-                preparator.AppendText("::timestamp");
+                preparator.AppendText("AS timestamp)");
                 break;
             case CastType.Year:
                 preparator.AppendText("EXTRACT(YEAR FROM ");
@@ -326,8 +331,9 @@ public class PostgreInfo : DBInfo {
                 preparator.AppendText("AS TEXT)");
                 break;
             case CastType.Vector:
+                preparator.AppendText("CAST(");
                 Append(cast.Field, preparator, descriptorgetter, tablealias);
-                preparator.AppendText("::vector");
+                preparator.AppendText("AS vector)");
             break;
             default:
                 throw new ArgumentException("Invalid cast target type");
