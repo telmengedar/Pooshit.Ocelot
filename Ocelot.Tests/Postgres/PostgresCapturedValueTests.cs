@@ -95,4 +95,31 @@ public class PostgresCapturedValueTests {
         SampleKind[] result = entitymanager.Load<Sample>().ExecuteEntities().OrderBy(r => r.Id).Select(r => r.Kind).ToArray();
         Assert.That(result, Is.EqualTo(expected));
     }
+
+    [TestCaseSource(typeof(ClientCallCases), nameof(ClientCallCases.Shared))]
+    [Parallelizable]
+    public void ExecuteEntities_CapturedValuesIntoClientCallsOnPostgres_ReturnsCSharpRows(Expression<Func<Sample, bool>> predicate, Func<Sample, bool> evaluation) {
+        using PostgresTestDatabase database = new();
+        EntityManager entitymanager = new(database.CreateClient());
+        Sample[] stored = ClientCallCases.Store(entitymanager);
+        long[] expected = stored.Where(evaluation).Select(r => r.Id).ToArray();
+
+        long[] result = entitymanager.Load<Sample>().Where(predicate).ExecuteEntities().Select(r => r.Id).ToArray();
+
+        Assert.That(expected, Is.Not.Empty.And.Length.LessThan(stored.Length));
+        Assert.That(result, Is.EquivalentTo(expected));
+    }
+
+    [Test, Parallelizable]
+    public void Execute_SetterWithCapturedValueIntoClientCallOnPostgres_WritesCSharpValue() {
+        using PostgresTestDatabase database = new();
+        EntityManager entitymanager = new(database.CreateClient());
+        ClientCallCases.Store(entitymanager);
+        int number = 7;
+
+        entitymanager.Update<Sample>().Set(r => r.Text == ClientCalls.Format(number)).Execute();
+
+        string[] result = entitymanager.Load<Sample>().ExecuteEntities().Select(r => r.Text).ToArray();
+        Assert.That(result, Has.Length.EqualTo(6).And.All.EqualTo("7"));
+    }
 }

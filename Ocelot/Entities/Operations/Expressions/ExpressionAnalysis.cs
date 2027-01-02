@@ -47,10 +47,15 @@ static class ExpressionAnalysis {
     }
 
     /// <summary>
-    /// determines whether an expression uses neither a lambda parameter nor an expression stub
+    /// determines whether an expression uses neither an outer lambda parameter nor an expression stub
     /// </summary>
     public static bool IsCaptured(Expression expression) {
-        return !ExpressionSearch.Contains(expression, node => node is ParameterExpression || IsStub(node));
+        HashSet<ParameterExpression> bound = new();
+        return !ExpressionSearch.Contains(expression, node => {
+            if(node is LambdaExpression lambda)
+                bound.UnionWith(lambda.Parameters);
+            return node is ParameterExpression parameter && !bound.Contains(parameter) || IsStub(node);
+        });
     }
 
     /// <summary>

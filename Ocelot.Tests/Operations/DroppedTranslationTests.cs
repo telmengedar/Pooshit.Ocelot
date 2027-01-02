@@ -14,6 +14,7 @@ using Pooshit.Ocelot.Info;
 using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
 using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Values;
 
 namespace Pooshit.Ocelot.Tests.Operations;
 
@@ -488,5 +489,131 @@ public class DroppedTranslationTests {
         PreparedOperation operation = preparator.GetOperation(TestData.CreateDatabaseAccess(), false);
         Assert.That(operation.CommandText, Is.EqualTo("[a] = @1"));
         Assert.That(operation.ConstantParameters, Is.EqualTo(new object[] { 2021 }));
+    }
+
+    static TestCaseData ColumnCall(string name, Expression<Func<Sample, bool>> predicate, string call) {
+        return new TestCaseData(predicate, call).SetArgDisplayNames(name);
+    }
+
+    static IEnumerable<TestCaseData> ColumnsIntoClientCalls {
+        get {
+            int number = 7;
+
+            yield return ColumnCall("StaticEquals", r => object.Equals(r.A, 7), "Equals(");
+            yield return ColumnCall("NegatedEquals", r => !object.Equals(r.A, 7), "Equals(");
+            yield return ColumnCall("TwoColumns", r => object.Equals(r.A, r.B), "Equals(");
+            yield return ColumnCall("InstanceEqualsBoxed", r => r.A.Equals((object)7), "r.A.Equals(");
+            yield return ColumnCall("InstanceEquals", r => r.A.Equals(7), "r.A.Equals(");
+            yield return ColumnCall("ReferenceColumn", r => object.Equals(r.Text, "x"), "Equals(");
+            yield return ColumnCall("FrameworkBoxed", r => r.Text == Convert.ToString((object)r.A), "ToString(");
+            yield return ColumnCall("FrameworkNotEqual", r => r.Text != Convert.ToString((object)r.A), "ToString(");
+            yield return ColumnCall("FrameworkTyped", r => r.Text == Convert.ToString(r.A), "ToString(");
+            yield return ColumnCall("ReferenceArgument", r => r.Text == ClientCalls.Format(r.Text), "Format(");
+            yield return ColumnCall("BoxedColumn", r => r.Text == ClientCalls.Format(r.A), "Format(");
+            yield return ColumnCall("BoxedColumnSum", r => r.Text == ClientCalls.Format(r.A + r.B), "Format(");
+            yield return ColumnCall("TypedColumn", r => r.A == ClientCalls.Twice(r.A), "Twice(");
+            yield return ColumnCall("TypedWidening", r => r.A == ClientCalls.Half(r.A), "Half(");
+            yield return ColumnCall("IsNull", r => r.A > 0 == ClientCalls.IsNull(r.A), "IsNull(");
+            yield return ColumnCall("ParameterArray", r => r.Text == ClientCalls.Join(r.A, r.B), "Join(");
+            yield return ColumnCall("TypedNegation", r => r.A == ClientCalls.Twice(-r.A), "Twice(");
+            yield return ColumnCall("BoxedNegation", r => r.Text == ClientCalls.Format(-r.A), "Format(");
+            yield return ColumnCall("RightOfOr", r => r.A == 7 || object.Equals(r.B, 7), "Equals(");
+            yield return ColumnCall("LeftOfAnd", r => object.Equals(r.A, number) && r.A > 0, "Equals(");
+            yield return ColumnCall("BoxedCallTarget", r => r.Text == ((object)r.A).ToString(), "ToString()");
+            yield return ColumnCall("MemberOfToken", r => ClientCalls.Format(DB.Constant(r.A).Int32) == "7", "Format(");
+            yield return ColumnCall("ForwardingHelper", r => ClientCalls.Token(r.A).Int32 == 7, "Token(");
+            yield return ColumnCall("Constructor", r => (object)r.Text == new ClientLabel(r.A), "new ClientLabel(");
+            yield return ColumnCall("OwnLambdaParameterWithColumn", r => r.Text == ClientCalls.Format(new[] { 1, 2 }.Count(x => x > r.A)), "Format(");
+            yield return ColumnCall("DatabaseFunction", r => r.Text == ClientCalls.Format(DBFunction.Count()), "database expression");
+        }
+    }
+
+    [TestCaseSource(nameof(ColumnsIntoClientCalls))]
+    [Parallelizable]
+    public void Prepare_ColumnIntoClientCall_Throws(Expression<Func<Sample, bool>> predicate, string call) {
+        IEntityManager entitymanager = TestData.CreateEntityManager();
+
+        Assert.That(() => entitymanager.Load<Sample>().Where(predicate).Prepare(), Throws.TypeOf<NotImplementedException>().With.Message.Contains(call));
+    }
+
+    [Test, Parallelizable]
+    public void Prepare_ColumnIntoClientCallOfSelectedField_Throws() {
+        IEntityManager entitymanager = TestData.CreateEntityManager();
+
+        Assert.That(() => entitymanager.Load<Sample>(r => ClientCalls.Format(r.A)).Prepare(), Throws.TypeOf<NotImplementedException>().With.Message.Contains("Format("));
+    }
+
+    static TestCaseData Refused(string name, Expression<Func<Sample, bool>> predicate, Type exception) {
+        return new TestCaseData(predicate, exception).SetArgDisplayNames(name);
+    }
+
+    static IEnumerable<TestCaseData> RefusedTokenArguments {
+        get {
+            yield return Refused("NarrowedColumn", r => DB.Constant((int)r.Dbl).Int32 == 7, typeof(NotSupportedException));
+            yield return Refused("CheckedNegationOfColumn", r => DB.Constant(checked(-r.A)).Int32 == -7, typeof(InvalidOperationException));
+        }
+    }
+
+    [TestCaseSource(nameof(RefusedTokenArguments))]
+    [Parallelizable]
+    public void Prepare_TokenFactoryArgumentChangingColumn_Throws(Expression<Func<Sample, bool>> predicate, Type exception) {
+        IEntityManager entitymanager = TestData.CreateEntityManager();
+
+        Assert.That(() => entitymanager.Load<Sample>().Where(predicate).Prepare(), Throws.TypeOf(exception));
+    }
+
+    static TestCaseData Token(string name, Expression<Func<Sample, bool>> predicate, string expected, params object[] parameters) {
+        return new TestCaseData(predicate, expected, parameters).SetArgDisplayNames(name);
+    }
+
+    static IEnumerable<TestCaseData> Tokens {
+        get {
+            int number = 7;
+            char code = '\u0007';
+            object text = "x";
+            object row = new Sample { A = 7 };
+
+            yield return Token("PropertyThroughCastOnColumn", r => ((ISampleRow)r).A == 7, "[a] = @1", 7);
+            yield return Token("PropertyThroughCastOnValue", r => r.A == ((ISampleRow)row).A, "[a] = @1", 7);
+            yield return Token("ColumnSum", r => DB.Constant(r.A + 1).Int32 == 8, "[a] + @1 = @2", 1, 8);
+            yield return Token("ColumnNegation", r => DB.Constant(-r.A).Int32 == -7, "- [a] = @1", -7);
+            yield return Token("ColumnTuple", r => DB.Tuple(r.A, r.B) == DB.Tuple(number, 2), "( [a] , [b] ) = ( @1 , @2 )", 7, 2);
+            yield return Token("AsCastOfText", r => r.Text == DB.Constant(text as string).String, "[text] = @1", "x");
+            yield return Token("CharacterAsNumber", r => r.A == DB.Constant((int)code).Int32, "[a] = @1", 7);
+            yield return Token("AsUpcastOfTextColumn", r => DB.Constant(r.Text as object).String == "x", "[text] = @1", "x");
+            yield return Token("AsInterfaceOfTextColumn", r => DB.Constant(r.Text as IComparable).String == "x", "[text] = @1", "x");
+            yield return Token("AsBoxingOfNumberColumn", r => DB.Constant(r.A as object).Int32 == 7, "[a] = @1", 7);
+            yield return Token("AsUpcastInTuple", r => DB.Tuple(r.Text as object, r.A) == DB.Tuple("x", 0), "( [text] , [a] ) = ( @1 , @2 )", "x", 0);
+            yield return Token("AsInterfaceOfNullableColumn", r => DB.Constant(r.Maybe as IComparable).Int32 == 7, "[maybe] = @1", 7);
+            yield return Token("AsGenericInterfaceOfNullableColumn", r => DB.Constant(r.Maybe as IComparable<int>).Int32 == 7, "[maybe] = @1", 7);
+            yield return Token("AsFormattableOfNullableColumnInTuple", r => DB.Tuple(r.Maybe as IFormattable) == DB.Tuple(7), "( [maybe] ) = ( @1 )", 7);
+            yield return Token("AsStringBehindObjectCast", r => DB.Constant(((object)r.Text) as string).String == "x", "[text] = @1", "x");
+            yield return Token("AsInterfaceBehindObjectCast", r => DB.Constant(((object)r.Text) as IComparable).String == "x", "[text] = @1", "x");
+            yield return Token("AsStringBehindInterfaceCast", r => DB.Constant(((IComparable)r.Text) as string).String == "x", "[text] = @1", "x");
+            yield return Token("AsInterfaceBehindBoxing", r => DB.Constant(((object)r.A) as IComparable).Int32 == 7, "[a] = @1", 7);
+            yield return Token("AsStringBehindObjectCastInTuple", r => DB.Tuple(((object)r.Text) as string, r.A) == DB.Tuple("x", 0), "( [text] , [a] ) = ( @1 , @2 )", "x", 0);
+            yield return Token("AsTokenOfCastColumn", r => DB.Tuple(DB.Cast(r.A, CastType.Integer) as ISqlToken) == DB.Tuple(7), "( CAST( [a] AS INTEGER) ) = ( @1 )", 7);
+            yield return Token("AsStringOfTokenValue", r => DB.Constant(DB.Constant((object)r.Text).Value as string).String == "x", "[text] = @1", "x");
+            yield return Token("ColumnComplement", r => DB.Constant(~r.A).Int32 == -8, "~ [a] = @1", -8);
+            yield return Token("NestedClientCall", r => r.Text == DB.Constant(ClientCalls.Format(number)).String, "[text] = @1", "7");
+            yield return Token("HelperBuildingToken", r => r.A == ClientCalls.Token(number).Int32, "[a] = @1", 7);
+            yield return Token("PropertyTokenIntoHelper", r => ClientCalls.Wrap(DB.Property<Sample>(s => s.A)).Int32 == 7, "COALESCE ( [a] , @1 ) = @2", 0, 7);
+            yield return Token("TokenArrayIntoHelper", r => ClientCalls.First(DB.Property<Sample>(s => s.A), DB.Constant(number)).Int32 == 7, "COALESCE ( [a] , @1 ) = @2", 0, 7);
+            yield return Token("SelectorIntoHelper", r => ClientCalls.Select(s => s.A).Int32 == 7, "[a] = @1", 7);
+            yield return Token("SelectorUsingTokenIntoHelper", r => ClientCalls.Select(s => DB.Property<Sample>(p => p.A).Int32).Int32 == 7, "[a] = @1", 7);
+            yield return Token("StaticTokenIntoHelper", r => r.Text == ClientCalls.TypeName(DB.All).String, "[text] = @1", "AllColumnsToken");
+        }
+    }
+
+    [TestCaseSource(nameof(Tokens))]
+    [Parallelizable]
+    public void GetCriteriaText_TokenFactoryArguments_RendersExpression(Expression<Func<Sample, bool>> predicate, string expected, object[] parameters) {
+        OperationPreparator preparator = new();
+
+        CriteriaVisitor.GetCriteriaText(predicate, EntityDescriptor.Create, new SQLiteInfo(), preparator);
+
+        PreparedOperation operation = preparator.GetOperation(TestData.CreateDatabaseAccess(), false);
+        Assert.That(operation.CommandText, Is.EqualTo(expected));
+        Assert.That(operation.ConstantParameters, Is.EqualTo(parameters));
     }
 }
