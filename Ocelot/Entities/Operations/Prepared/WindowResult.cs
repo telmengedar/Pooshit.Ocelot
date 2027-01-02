@@ -29,13 +29,9 @@ public class WindowResult<TItem, TWindow> {
     }
 
     /// <summary>
-    /// the streamed items; iterate with <c>await foreach</c>
+    /// the items of the result; on databases with multiple connections, items of a result with rows are streamed and hold their connection
+    /// until read to the end, or until an enumerator which has started reading them is disposed
     /// </summary>
-    /// <remarks>
-    /// On SQLite (single-connection), all items are buffered in memory during
-    /// <see cref="PreparedLoadOperation{T}.ExecuteWindowedAsync{TWindow}(Pooshit.Ocelot.Tokens.Partitions.WindowedAggregate,System.Threading.CancellationToken)"/>
-    /// before this property is accessible. On multi-connection databases (Postgres, MySQL, MSSQL) items are streamed live.
-    /// </remarks>
     public IAsyncEnumerable<TItem> Items { get; }
 
     /// <summary>

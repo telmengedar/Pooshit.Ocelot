@@ -123,10 +123,9 @@ public class PreparedLoadOperation : PreparedOperation {
     /// <param name="parameters">custom parameters for query execution</param>
     /// <returns>enumeration of result types</returns>
     public virtual IEnumerable<TType> ExecuteTypes<TType>(Transaction transaction, Func<Row, TType> assignments, params object[] parameters) {
-        Reader reader = ExecuteReader(transaction, parameters);
         if(DBClient.DBInfo.MultipleConnectionsSupported)
-            return reader.ReadTypes(assignments);
-        return reader.ReadTypes(assignments).ToArray();
+            return ReadOnEnumeration(() => ExecuteReader(transaction, parameters).ReadTypes(assignments));
+        return ExecuteReader(transaction, parameters).ReadTypes(assignments).ToArray();
     }
 
     /// <summary>
@@ -291,10 +290,9 @@ public class PreparedLoadOperation : PreparedOperation {
     /// <param name="parameters">parameters for execution</param>
     /// <returns>created entities</returns>
     public virtual IEnumerable<T> ExecuteEntities<T>(Transaction transaction, params object[] parameters) {
-        Reader reader = ExecuteReader(transaction, parameters);
         if (DBClient.DBInfo.MultipleConnectionsSupported)
-            return CreateObjects<T>(reader);
-        return CreateObjects<T>(reader).ToArray();
+            return ReadOnEnumeration(() => CreateObjects<T>(ExecuteReader(transaction, parameters)));
+        return CreateObjects<T>(ExecuteReader(transaction, parameters)).ToArray();
     }
 
     /// <summary>
@@ -426,6 +424,11 @@ public class PreparedLoadOperation : PreparedOperation {
         return ExecuteReaderAsync(null, parameters);
     }
         
+    static IEnumerable<TItem> ReadOnEnumeration<TItem>(Func<IEnumerable<TItem>> read) {
+        foreach (TItem item in read())
+            yield return item;
+    }
+
     /// <summary>
     /// creates entities from table data
     /// </summary>
@@ -587,10 +590,7 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
     /// <param name="parameters">parameters for execution</param>
     /// <returns>created entities</returns>
     public virtual IEnumerable<T> ExecuteEntities(Transaction transaction, params object[] parameters) {
-        Reader reader = ExecuteReader(transaction, parameters);
-        if (DBClient.DBInfo.MultipleConnectionsSupported)
-            return CreateObjects<T>(reader);
-        return CreateObjects<T>(reader).ToArray();
+        return ExecuteEntities<T>(transaction, parameters);
     }
 
     /// <summary>
@@ -620,7 +620,7 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
     /// </summary>
     /// <param name="transaction">transaction to use</param>
     /// <param name="parameters">parameters for execution</param>
-    /// <returns>created entities</returns>
+    /// <returns>created entities; on databases with multiple connections they hold their connection until read to the end, or until an enumerator which has started reading them is disposed</returns>
     public virtual async Task<IEnumerable<T>> ExecuteEntitiesAsync(Transaction transaction, params object[] parameters) {
         Reader reader = await ExecuteReaderAsync(transaction, parameters);
         if (DBClient.DBInfo.MultipleConnectionsSupported)
@@ -672,7 +672,8 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
     /// <param name="cancellationToken">token used to cancel the operation</param>
     /// <returns>
     /// a <see cref="WindowResult{TItem,TWindow}"/> whose <see cref="WindowResult{TItem,TWindow}.WindowValue"/> is already
-    /// resolved from the first row and whose <see cref="WindowResult{TItem,TWindow}.Items"/> is ready to iterate
+    /// resolved from the first row and whose <see cref="WindowResult{TItem,TWindow}.Items"/> is ready to iterate;
+    /// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
     /// </returns>
     public virtual Task<WindowResult<T, TWindow>> ExecuteWindowedAsync<TWindow>(WindowedAggregate windowedAggregate, CancellationToken cancellationToken = default) {
         return ExecuteWindowedAsync<TWindow>(null, windowedAggregate, cancellationToken);
@@ -687,7 +688,8 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
     /// <param name="cancellationToken">token used to cancel the operation</param>
     /// <returns>
     /// a <see cref="WindowResult{TItem,TWindow}"/> whose <see cref="WindowResult{TItem,TWindow}.WindowValue"/> is already
-    /// resolved from the first row and whose <see cref="WindowResult{TItem,TWindow}.Items"/> is ready to iterate
+    /// resolved from the first row and whose <see cref="WindowResult{TItem,TWindow}.Items"/> is ready to iterate;
+    /// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
     /// </returns>
     public virtual async Task<WindowResult<T, TWindow>> ExecuteWindowedAsync<TWindow>(Transaction transaction, WindowedAggregate windowedAggregate, CancellationToken cancellationToken = default) {
         if (windowedAggregate == null)
@@ -786,7 +788,8 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
     /// <param name="cancellationToken">token used to cancel the operation</param>
     /// <returns>
     /// a <see cref="WindowResult{TItem,TWindow}"/> whose <see cref="WindowResult{TItem,TWindow}.WindowValue"/> resolves
-    /// to the total unfiltered row count and whose <see cref="WindowResult{TItem,TWindow}.Items"/> contains the page
+    /// to the total unfiltered row count and whose <see cref="WindowResult{TItem,TWindow}.Items"/> contains the page;
+    /// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
     /// </returns>
     public virtual Task<WindowResult<T, long>> ExecutePagedAsync(int limit, int offset, CancellationToken cancellationToken = default) {
         return ExecutePagedAsync(null, limit, offset, cancellationToken);
@@ -802,7 +805,8 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
     /// <param name="cancellationToken">token used to cancel the operation</param>
     /// <returns>
     /// a <see cref="WindowResult{TItem,TWindow}"/> whose <see cref="WindowResult{TItem,TWindow}.WindowValue"/> resolves
-    /// to the total unfiltered row count and whose <see cref="WindowResult{TItem,TWindow}.Items"/> contains the page
+    /// to the total unfiltered row count and whose <see cref="WindowResult{TItem,TWindow}.Items"/> contains the page;
+    /// on databases with multiple connections, items of a result with rows hold their connection until read to the end, or until an enumerator which has started reading them is disposed
     /// </returns>
     public virtual async Task<WindowResult<T, long>> ExecutePagedAsync(Transaction transaction, int limit, int offset, CancellationToken cancellationToken = default) {
         if (limit < 0)
@@ -848,8 +852,6 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
                 hasFirstRow = true;
             }
             else {
-                setters = [];
-                windowOrdinal = -1;
                 windowTcs.TrySetResult(default);
             }
         }
@@ -864,11 +866,14 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
             throw;
         }
 
+        if (!hasFirstRow) {
+            reader.Dispose();
+            return new WindowResult<T, TWindow>(ToAsyncEnumerable([]), windowTcs.Task);
+        }
+
         // On single-connection dialects (SQLite) buffer all remaining rows immediately, then release the semaphore
         if (!DBClient.DBInfo.MultipleConnectionsSupported) {
-            List<T> buffer = [];
-            if (hasFirstRow)
-                buffer.Add(firstRow);
+            List<T> buffer = [firstRow];
 
             try {
                 while (await reader.ReadAsync(cancellationToken)) {
@@ -891,7 +896,7 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
         }
 
         // Multi-connection path: stream rows through the open reader
-        return new WindowResult<T, TWindow>(StreamRemaining(reader, firstRow, hasFirstRow, setters, windowOrdinal, cancellationToken), windowTcs.Task);
+        return new WindowResult<T, TWindow>(StreamRemaining(reader, firstRow, setters, windowOrdinal, cancellationToken), windowTcs.Task);
     }
 
     string RenderWindowedAggregateSql(WindowedAggregate aggregate) {
@@ -1037,10 +1042,9 @@ public class PreparedLoadOperation<T> : PreparedLoadOperation {
         await Task.CompletedTask;
     }
 
-    async IAsyncEnumerable<T> StreamRemaining(Reader reader, T firstRow, bool hasFirstRow, List<PropertyInfo> setters, int windowOrdinal, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken) {
+    async IAsyncEnumerable<T> StreamRemaining(Reader reader, T firstRow, List<PropertyInfo> setters, int windowOrdinal, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken) {
         using (reader) {
-            if (hasFirstRow)
-                yield return firstRow;
+            yield return firstRow;
             while (await reader.ReadAsync(cancellationToken)) {
                 cancellationToken.ThrowIfCancellationRequested();
                 yield return await ToObjectWindowedAsync(reader, setters, windowOrdinal);
