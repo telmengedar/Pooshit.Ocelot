@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Entities.Operations;
@@ -14,6 +15,7 @@ namespace Pooshit.Ocelot.Schemas;
 
 /// <inheritdoc />
 public class SchemaService : ISchemaService {
+    static readonly Regex identifierShape = new(@"^[a-z_\u0080-\uFFFF][a-z0-9_$\u0080-\uFFFF]*\z", RegexOptions.Compiled);
         
     /// <summary>
     /// creates a new <see cref="SchemaService"/>
@@ -174,12 +176,14 @@ public class SchemaService : ISchemaService {
         return Database.DBInfo.ListSchemataAsync(Database, options, transaction);
     }
 
-    static bool IsAddressableUnquoted(string name) => name == name.ToLowerInvariant();
+    static bool IsLowercase(string name) => name == name.ToLowerInvariant();
+
+    static bool IsDroppable(string name) => IsLowercase(name) && identifierShape.IsMatch(name);
 
     async Task UpdateUniques(IDBClient client, string table, ConstraintDifference constraints, IReadOnlyCollection<ColumnDescriptor> addedColumns, Transaction transaction) {
-        foreach (UniqueDescriptor drop in constraints.ObsoleteUniques.Where(u => IsAddressableUnquoted(u.Name))) {
+        foreach (UniqueDescriptor drop in constraints.ObsoleteUniques.Where(u => IsDroppable(u.Name))) {
             Logger.Info(this, $"Detected obsolete unique constraint '{drop.Name}'");
-            await client.NonQueryAsync(transaction, $"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS {drop.Name};");
+            await client.NonQueryAsync(transaction, $"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS \"{drop.Name}\";");
         }
 
         foreach(UniqueDescriptor add in constraints.MissingUniques.Where(u => u.Columns.Length > 1 || !addedColumns.Any(c => c.IsUnique && c.Name == u.Columns[0])))
@@ -187,14 +191,14 @@ public class SchemaService : ISchemaService {
     }
 
     async Task UpdateIndices(IDBClient client, TableSchema newschema, ConstraintDifference constraints, Transaction transaction) {
-        List<string> obsolete = constraints.ObsoleteIndices.Where(i => IsAddressableUnquoted(i.Name) && i.Columns.All(c => newschema.Columns.Any(col => col.Name == c)))
+        List<string> obsolete = constraints.ObsoleteIndices.Where(i => IsLowercase(i.Name) && IsDroppable(client.DBInfo.GetStoredIndexName(newschema.Name, i.Name)) && i.Columns.All(c => newschema.Columns.Any(col => col.Name == c)))
                                            .Select(i => i.Name)
                                            .ToList();
 
         if (obsolete.Count > 0) {
             Logger.Info(this, $"Detected obsolete index definition for '{string.Join(", ", obsolete)}'");
             foreach (string index in obsolete)
-                await client.NonQueryAsync(transaction, $"DROP INDEX IF EXISTS idx_{newschema.Name}_{index}");
+                await client.NonQueryAsync(transaction, $"DROP INDEX IF EXISTS \"{client.DBInfo.GetStoredIndexName(newschema.Name, index)}\"");
         }
 
         if(constraints.AlteredIndices.Count > 0) {
