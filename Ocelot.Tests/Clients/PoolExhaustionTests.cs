@@ -20,17 +20,17 @@ public class PoolExhaustionTests {
     }
 
     static IEnumerable<TestCaseData> SchemaCalls() {
-        yield return AsyncClientCalls.Case("CreateSchema", client => new SchemaService(client).CreateSchema<ValueModel>());
+        yield return AsyncClientCalls.Case("CreateSchema", (client, _) => new SchemaService(client).CreateSchema<ValueModel>());
     }
 
     [TestCaseSource(typeof(AsyncClientCalls), nameof(AsyncClientCalls.All)), TestCaseSource(nameof(SchemaCalls)), Parallelizable]
-    public async Task AsyncCall_PoolExhausted_CompletesOnceConnectionFrees(Func<IDBClient, Task> call) {
+    public async Task AsyncCall_PoolExhausted_CompletesOnceConnectionFrees(Func<IDBClient, CancellationToken, Task> call) {
         using SemaphoreSlim pool = new(0);
         IDBClient client = CreatePooledClient(pool);
 
         List<Task> pending = [];
         for (int i = 0; i < 50; ++i) {
-            Task task = call(client);
+            Task task = call(client, CancellationToken.None);
             Assert.That(task.IsCompleted, Is.False, task.Exception?.ToString());
             pending.Add(task);
         }
