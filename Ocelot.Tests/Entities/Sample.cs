@@ -6,7 +6,7 @@ namespace Pooshit.Ocelot.Tests.Entities;
 /// <summary>
 /// row of values of differing number kinds
 /// </summary>
-public class Sample {
+public class Sample : ISampleRow {
 
     /// <summary>
     /// id

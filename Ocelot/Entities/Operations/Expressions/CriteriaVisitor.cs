@@ -397,17 +397,43 @@ public class CriteriaVisitor : ExpressionVisitor {
         if(expression is UnaryExpression unaryExpression)
             return unaryExpression.Operand;
         if(expression is MethodCallExpression methodcall) {
-            return methodcall.Method.Invoke(GetHost(methodcall.Object), methodcall.Arguments.Select(GetHost).ToArray());
+            return Invoke(methodcall);
         }
-        if(expression is NewArrayExpression newarray) {
-            Array array = Array.CreateInstance(newarray.Type.GetElementType(), newarray.Expressions.Count);
-            int index = 0;
-            foreach(Expression ex in newarray.Expressions)
-                array.SetValue(GetHost(ex), index++);
-            return array;
-        }
-        
+        if(expression is NewArrayExpression newarray)
+            return CreateArray(newarray, GetHost);
+
         throw new NotImplementedException($"'{expression.Type}' not supported to get host of: {expression}");
+    }
+
+    static Array CreateArray(NewArrayExpression values, Func<Expression, object> resolve) {
+        Array array = Array.CreateInstance(values.Type.GetElementType(), values.Expressions.Count);
+        for(int i = 0; i < array.Length; ++i)
+            array.SetValue(resolve(values.Expressions[i]), i);
+        return array;
+    }
+
+    object Invoke(MethodCallExpression call) {
+        Func<Expression, object> resolve = ArgumentResolver(call.Method, call.Type, call);
+        return call.Method.Invoke(resolve(call.Object), call.Arguments.Select(resolve).ToArray());
+    }
+
+    Func<Expression, object> ArgumentResolver(MemberInfo member, Type result, Expression call) {
+        bool buildsToken = member.DeclaringType?.Assembly == typeof(IDBField).Assembly && typeof(IDBField).IsAssignableFrom(result);
+        return buildsToken ? GetHost : argument => GetValueArgument(argument, call);
+    }
+
+    object GetValueArgument(Expression argument, Expression call) {
+        if(argument == null)
+            return null;
+
+        if(ExpressionAnalysis.IsCaptured(argument))
+            return ExpressionAnalysis.Evaluate(argument);
+
+        return argument switch {
+            MethodCallExpression or MemberExpression { Expression: null } or UnaryExpression { NodeType: ExpressionType.Quote } => GetHost(argument),
+            NewArrayExpression { NodeType: ExpressionType.NewArrayInit } values => CreateArray(values, value => GetValueArgument(value, call)),
+            _ => throw new NotImplementedException($"'{argument}' uses a column or a database expression and can not be passed to a method computed in C#, compare the column directly, use a DB function or compute the value before the query: {call}")
+        };
     }
 
     object GetValue(Expression node) {
@@ -613,7 +639,7 @@ public class CriteriaVisitor : ExpressionVisitor {
 
     /// <inheritdoc />
     protected override Expression VisitNew(NewExpression node) {
-        object value = node.Constructor.Invoke(node.Arguments.Select(GetHost).ToArray());
+        object value = node.Constructor.Invoke(node.Arguments.Select(ArgumentResolver(node.Constructor, node.Type, node)).ToArray());
         AppendConstantValue(value);
         return node;
     }
@@ -823,8 +849,7 @@ public class CriteriaVisitor : ExpressionVisitor {
             AppendConstantValue(GetHost(node.Object));
             return node;
         }
-        object value = node.Method.Invoke(GetHost(node.Object), node.Arguments.Select(GetHost).ToArray());
-        AppendConstantValue(value);
+        AppendConstantValue(Invoke(node));
         return node;
     }
 
