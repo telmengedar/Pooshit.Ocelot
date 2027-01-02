@@ -2,10 +2,12 @@ using System;
 using System.Linq;
 using System.Linq.Expressions;
 using NUnit.Framework;
+using Pooshit.Ocelot.Clients;
 using Pooshit.Ocelot.Entities;
 using Pooshit.Ocelot.Tests.Data;
 using Pooshit.Ocelot.Tests.Entities;
 using Pooshit.Ocelot.Tokens;
+using Pooshit.Ocelot.Tokens.Operations;
 using Pooshit.Ocelot.Tokens.Values;
 
 namespace Pooshit.Ocelot.Tests.Postgres;
@@ -45,6 +47,20 @@ public class PostgresOperandGroupingTests {
                                     .ToArray();
 
         Assert.That(result, Is.EqualTo(new[] { 10 }));
+    }
+
+    [Test, Parallelizable]
+    public void ExecuteScalar_DateCastOfIntervalPlusTimestampOnPostgres_ReturnsDateOfTheSum() {
+        using PostgresTestDatabase database = new();
+        IDBClient client = database.CreateClient();
+        client.NonQuery("CREATE TABLE stamped (gap interval, time timestamp)");
+        client.NonQuery("INSERT INTO stamped VALUES (interval '1 day 14 hours', timestamp '2020-03-15 10:20:30')");
+        EntityManager entitymanager = new(client);
+
+        object result = entitymanager.Load<Stamped>(DB.Cast(new OperationToken(DB.Column("gap"), Operand.Add, DB.Column("time")), CastType.Date))
+                                     .ExecuteScalar<object>();
+
+        Assert.That(result, Is.EqualTo(new DateOnly(2020, 3, 17)));
     }
 
     [TestCaseSource(typeof(SetterGroupingCases), nameof(SetterGroupingCases.Shared))]

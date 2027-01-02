@@ -184,6 +184,32 @@ public class OperandGroupingSqlTests {
         Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Does.Contain("( [a] - [b] ) /10000000"));
     }
 
+    [TestCase(CastType.Date, "date")]
+    [TestCase(CastType.DateTime, "timestamp")]
+    [TestCase(CastType.Vector, "vector")]
+    [Parallelizable]
+    public void Visit_CompoundCastArgumentOnPostgres_CastsWholeArgument(CastType type, string sqlType) {
+        OperationPreparator preparator = new();
+        Expression<Func<Operands, object>> cast = r => DB.Cast(r.A - r.B, type);
+
+        CriteriaVisitor.GetCriteriaText(cast, EntityDescriptor.Create, new PostgreInfo(), preparator);
+
+        Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Is.EqualTo($"CAST( \"a\" - \"b\" AS {sqlType})"));
+    }
+
+    [TestCase(CastType.Date, "date")]
+    [TestCase(CastType.DateTime, "timestamp")]
+    [TestCase(CastType.Vector, "vector")]
+    [Parallelizable]
+    public void Append_CastOfTokenOnPostgres_CastsWholeToken(CastType type, string sqlType) {
+        OperationPreparator preparator = new();
+        IDBField cast = DB.Cast(DB.Property<Operands>(r => r.A - r.B), type);
+
+        new PostgreInfo().Append(cast, preparator, EntityDescriptor.Create);
+
+        Assert.That(preparator.GetOperation(TestData.CreateDatabaseAccess(), false).CommandText, Is.EqualTo($"CAST( \"a\" - \"b\" AS {sqlType})"));
+    }
+
     static string RenderAssignment(IDBInfo dbinfo, Expression<Func<Operands, bool>> setter) {
         OperationPreparator preparator = new();
         CriteriaVisitor.GetAssignmentText(setter, EntityDescriptor.Create, dbinfo, preparator);
